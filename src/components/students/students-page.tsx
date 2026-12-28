@@ -192,14 +192,21 @@ export function StudentsPage() {
                   <li key={student.id}>
                     <button
                       type="button"
-                      aria-label={`Edit ${student.name}`}
+                      aria-label={`Edit ${student.name}${student.starts_next_year ? ", starts next year" : ""}`}
                       onClick={() => setEditing(student)}
                       className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-stone-50 active:bg-stone-100"
                     >
                       <span className="min-w-0 break-words font-medium text-stone-900">
                         {student.name}
                       </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-stone-400" aria-hidden />
+                      <span className="flex shrink-0 items-center gap-2">
+                        {student.starts_next_year ? (
+                          <span className="rounded-full bg-stone-200 px-2.5 py-0.5 text-xs font-semibold text-stone-700">
+                            Next year
+                          </span>
+                        ) : null}
+                        <ChevronRight className="h-4 w-4 text-stone-400" aria-hidden />
+                      </span>
                     </button>
                   </li>
                 ))}

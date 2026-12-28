@@ -40,6 +40,8 @@ export interface Student {
   active: boolean;
   created_at: string;
   deactivated_at: string | null;
+  /** Added ahead: joins attendance, in this class, when the next school year starts. */
+  starts_next_year: boolean;
 }
 
 export interface MarkedBy {

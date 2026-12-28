@@ -40,6 +40,7 @@ export function StudentDialog({
 }: StudentDialogProps) {
   const [name, setName] = useState(student?.name ?? "");
   const [className, setClassName] = useState(student?.class_name ?? defaultClass);
+  const [nextYear, setNextYear] = useState(student?.starts_next_year ?? false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -48,7 +49,10 @@ export function StudentDialog({
 
   const trimmed = name.trim();
   const unchanged =
-    student !== null && trimmed === student.name && className === student.class_name;
+    student !== null &&
+    trimmed === student.name &&
+    className === student.class_name &&
+    nextYear === student.starts_next_year;
   const canSave = Boolean(trimmed && className) && !unchanged && !busy;
 
   const run = async (action: () => Promise<void>, fallback: string) => {
@@ -69,12 +73,19 @@ export function StudentDialog({
         student ? `/api/v1/students/${student.id}` : "/api/v1/students",
         {
           method: student ? "PATCH" : "POST",
-          body: JSON.stringify({ name: trimmed, class_name: className }),
+          body: JSON.stringify({
+            name: trimmed,
+            class_name: className,
+            // Once added, a student can only be brought forward to this year.
+            ...(student && nextYear ? {} : { next_year: nextYear }),
+          }),
         },
       );
       onSaved(saved);
       if (addAnother) {
-        setAdded(`${saved.name} added to ${saved.class_name}.`);
+        setAdded(
+          `${saved.name} added to ${saved.class_name}${saved.starts_next_year ? " for next year" : ""}.`,
+        );
         setName("");
         nameRef.current?.focus();
       } else {
@@ -156,9 +167,38 @@ export function StudentDialog({
               </div>
 
               <div className="space-y-1.5" role="group" aria-labelledby="class-label">
-                <Label id="class-label" asChild>
-                  <span>Standard</span>
-                </Label>
+                <div className="flex min-h-10 items-center justify-between gap-3">
+                  <Label id="class-label" asChild>
+                    <span>Standard</span>
+                  </Label>
+                  {!student || student.starts_next_year ? (
+                    <div
+                      className="grid grid-cols-2 gap-1 rounded-lg bg-stone-200/70 p-1"
+                      role="group"
+                      aria-label="School year"
+                    >
+                      {[
+                        { label: "This year", value: false },
+                        { label: "Next year", value: true },
+                      ].map((option) => (
+                        <button
+                          key={option.label}
+                          type="button"
+                          aria-pressed={nextYear === option.value}
+                          onClick={() => setNextYear(option.value)}
+                          className={cn(
+                            "h-9 rounded-md px-3 text-sm font-semibold transition-colors",
+                            nextYear === option.value
+                              ? "bg-white text-maroon shadow-sm"
+                              : "text-stone-600",
+                          )}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
                 <div className="grid grid-cols-3 gap-2">
                   {classes.map((c) => {
                     const selected = c === className;
@@ -181,6 +221,11 @@ export function StudentDialog({
                     );
                   })}
                 </div>
+                {nextYear ? (
+                  <p className="text-sm text-muted">
+                    Joins attendance in {className} when the new school year starts.
+                  </p>
+                ) : null}
               </div>
 
               {error ? <ErrorBanner message={error} /> : null}
