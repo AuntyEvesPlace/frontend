@@ -10,7 +10,7 @@ export function PageHeader({ eyebrow, title, description, action }: PageHeaderPr
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0 space-y-1">
         {eyebrow ? (
-          <p className="text-xs font-medium uppercase tracking-wider text-dark-red">{eyebrow}</p>
+          <p className="text-xs font-medium uppercase tracking-wider text-muted">{eyebrow}</p>
         ) : null}
         <h1 className="text-2xl font-semibold tracking-tight text-maroon">{title}</h1>
         {description ? (

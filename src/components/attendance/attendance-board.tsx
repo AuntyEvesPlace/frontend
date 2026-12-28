@@ -285,7 +285,7 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
               type="button"
               variant="ghost"
               size="sm"
-              className="h-8 gap-1 text-dark-red"
+              className="h-8 gap-1 text-maroon"
               onClick={clearFilters}
             >
               <X className="h-3.5 w-3.5" />
