@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Utensils, X } from "lucide-react";
 import { HolidayControls } from "@/components/attendance/holiday-controls";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -409,7 +409,8 @@ export function CalendarPage() {
                     {/* Packed lunches are never served on a holiday. */}
                     <span
                       className={cn(
-                        "min-h-4 text-[11px] font-semibold leading-4 tabular-nums sm:text-sm",
+                        "flex min-h-4 items-center gap-0.5 font-semibold leading-4 tabular-nums sm:text-sm",
+                        holiday ? "text-[11px]" : "text-[13px]",
                         selected
                           ? "text-white"
                           : holiday
@@ -417,15 +418,24 @@ export function CalendarPage() {
                             : "text-maroon",
                       )}
                     >
-                      {holiday ? "Holiday" : count > 0 ? `${count} lunch` : null}
+                      {holiday ? (
+                        "Holiday"
+                      ) : count > 0 ? (
+                        <>
+                          <Utensils className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                          {count}
+                          <span className="sr-only"> weekly packed lunches</span>
+                        </>
+                      ) : null}
                     </span>
                   </button>
                 );
               })}
             </div>
 
-            <p className="mt-3 text-sm text-muted">
-              &ldquo;Lunch&rdquo; counts the children with a weekly packed lunch that day.
+            <p className="mt-3 flex items-center gap-1.5 text-sm text-muted">
+              <Utensils className="h-4 w-4 shrink-0 text-maroon" aria-hidden />
+              Children with a weekly packed lunch
             </p>
           </div>
 
