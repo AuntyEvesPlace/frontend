@@ -256,6 +256,7 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow={loading || !data ? "\u00a0" : isHoliday ? "Holiday" : "School day"}
         title={isToday ? `Today, ${formatDate(date)}` : formatDate(date)}
         description={
           !isToday
@@ -265,8 +266,8 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
                 ? "Planning ahead. Set packed lunch or no lunch; mark arrival on the day."
                 : "Planning ahead. Set packed lunch or no lunch."
             : isHoliday
-              ? "Holiday mode: mark before/after 12 attendance."
-              : "School day: packed lunch and no lunch."
+              ? "Mark who is here before and after 12."
+              : "Mark packed lunch and no lunch."
         }
       />
 
@@ -274,7 +275,6 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
         <AttendanceSummary
           totals={totals}
           byClass={byClass}
-          isToday={isToday}
           isHoliday={isHoliday}
           categoryFilter={categoryFilter}
           onCategoryFilterChange={setCategoryFilter}

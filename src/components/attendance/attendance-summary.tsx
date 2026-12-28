@@ -152,7 +152,6 @@ function ClassStatCard({
 interface AttendanceSummaryProps {
   totals: AttendanceCounts;
   byClass: { className: string; counts: AttendanceCounts }[];
-  isToday: boolean;
   isHoliday: boolean;
   categoryFilter: CategoryFilter;
   onCategoryFilterChange: (next: CategoryFilter) => void;
@@ -161,7 +160,6 @@ interface AttendanceSummaryProps {
 export function AttendanceSummary({
   totals,
   byClass,
-  isToday,
   isHoliday,
   categoryFilter,
   onCategoryFilterChange,
@@ -171,27 +169,8 @@ export function AttendanceSummary({
   };
 
   return (
-    <div className="space-y-4 rounded-xl border border-red-100 bg-white p-4 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-semibold text-maroon">
-            {isToday ? "Today" : "This day"}
-          </h2>
-          <p className="text-sm text-muted">
-            {isHoliday ? "Holiday · mark who is here" : "School day · lunch and absences"}
-          </p>
-        </div>
-        <span
-          className={cn(
-            "rounded-md px-2.5 py-1 text-xs font-semibold",
-            isHoliday ? "bg-maroon text-white" : "bg-stone-100 text-stone-700",
-          )}
-        >
-          {isHoliday ? "Holiday" : "School day"}
-        </span>
-      </div>
-
-      {/* Metrics lead the panel in both modes. First tile is context, other two filter the list. */}
+    <div className="space-y-4">
+      {/* Metrics come first in both modes. First tile is context, other two filter the list. */}
       <div className="grid grid-cols-3 gap-2.5">
         {isHoliday ? (
           <>
