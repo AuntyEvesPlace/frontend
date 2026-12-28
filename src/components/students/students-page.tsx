@@ -21,10 +21,13 @@ import { api } from "@/lib/api";
 import { useClasses } from "@/lib/classes";
 import type { Student } from "@/lib/types";
 
+const GRADUATED = "Graduated";
+
 export function StudentsPage() {
   const { classes } = useClasses();
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showGraduated, setShowGraduated] = useState(false);
   const [open, setOpen] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Student | null>(null);
@@ -35,7 +38,7 @@ export function StudentsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await api<Student[]>("/api/v1/students");
+      const data = await api<Student[]>("/api/v1/students?include_graduated=true");
       setStudents(data);
     } finally {
       setLoading(false);
@@ -95,6 +98,10 @@ export function StudentsPage() {
     await load();
   };
 
+  const graduates = students.filter((s) => s.class_name === GRADUATED);
+  const current = students.filter((s) => s.class_name !== GRADUATED);
+  const visible = showGraduated ? graduates : current;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -108,9 +115,30 @@ export function StudentsPage() {
         }
       />
 
+      {graduates.length > 0 && (
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant={showGraduated ? "secondary" : "default"}
+            aria-pressed={!showGraduated}
+            onClick={() => setShowGraduated(false)}
+          >
+            Current ({current.length})
+          </Button>
+          <Button
+            size="sm"
+            variant={showGraduated ? "default" : "secondary"}
+            aria-pressed={showGraduated}
+            onClick={() => setShowGraduated(true)}
+          >
+            Graduated ({graduates.length})
+          </Button>
+        </div>
+      )}
+
       {loading ? (
         <ListSkeleton count={3} />
-      ) : students.length === 0 ? (
+      ) : visible.length === 0 ? (
         <EmptyState
           title="No students yet"
           description="Add your first child to start tracking attendance."
@@ -123,7 +151,7 @@ export function StudentsPage() {
         />
       ) : (
         <div className="space-y-2">
-          {students.map((student) => (
+          {visible.map((student) => (
             <Card key={student.id}>
               <CardContent className="flex items-center justify-between gap-3 py-3.5">
                 <div className="min-w-0">
@@ -168,7 +196,7 @@ export function StudentsPage() {
             <ClassSelect
               value={className}
               onValueChange={setClassName}
-              classes={classes}
+              classes={editing?.class_name === GRADUATED ? [...classes, GRADUATED] : classes}
             />
             {error && <p className="text-sm text-dark-red">{error}</p>}
             <Button className="w-full" onClick={save} disabled={!name || !className}>
