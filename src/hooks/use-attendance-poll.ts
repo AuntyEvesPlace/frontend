@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { api } from "@/lib/api";
 import type { AttendanceDay } from "@/lib/types";
 
@@ -10,18 +10,22 @@ export function useAttendancePoll(
   date: string,
   enabled: boolean,
   onRemote: (remote: AttendanceDay) => void,
+  /** Goes up whenever a save starts or ends. */
+  savesRef: RefObject<number>,
 ) {
   const onRemoteRef = useRef(onRemote);
   onRemoteRef.current = onRemote;
 
   const poll = useCallback(async () => {
+    const savesBefore = savesRef.current;
     try {
       const remote = await api<AttendanceDay>(`/api/v1/attendance?date=${date}`);
-      onRemoteRef.current(remote);
+      // An answer that crossed with a save may still hold the old mark.
+      if (savesRef.current === savesBefore) onRemoteRef.current(remote);
     } catch {
       // Background sync — ignore transient errors
     }
-  }, [date]);
+  }, [date, savesRef]);
 
   useEffect(() => {
     if (!enabled) return;

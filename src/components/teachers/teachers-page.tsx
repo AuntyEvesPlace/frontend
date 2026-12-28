@@ -29,7 +29,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
-import { api } from "@/lib/api";
+import { LoadError } from "@/components/ui/load-error";
+import { api, errorReason } from "@/lib/api";
 import type { PendingInvite, Teacher, TeacherRole } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +51,7 @@ export function TeachersPage() {
   const [inviteMode, setInviteMode] = useState<InviteMode>("link");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [invitingByLink, setInvitingByLink] = useState(false);
@@ -60,6 +62,7 @@ export function TeachersPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const [teacherList, inviteList] = await Promise.all([
         api<Teacher[]>("/api/v1/teachers"),
@@ -68,7 +71,7 @@ export function TeachersPage() {
       setTeachers(teacherList);
       setInvites(inviteList);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load teachers");
+      setLoadError(errorReason(e));
     } finally {
       setLoading(false);
     }
@@ -192,6 +195,8 @@ export function TeachersPage() {
 
       {loading ? (
         <ListSkeleton count={2} itemClassName="h-20" />
+      ) : loadError ? (
+        <LoadError what="teachers" reason={loadError} onRetry={load} />
       ) : teachers.length === 0 ? (
         <EmptyState
           title="No teachers invited"

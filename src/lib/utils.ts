@@ -1,6 +1,17 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 
+/** In the backend's order: Monday = 0. */
+export const WEEKDAY_LABELS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+] as const;
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
@@ -22,6 +33,14 @@ export function formatDate(iso: string): string {
   }).format(new Date(iso + "T12:00:00"));
 }
 
+/** For dates close to today, where the year is clear. */
+export function formatDayMonth(iso: string): string {
+  return new Intl.DateTimeFormat("en-MY", {
+    day: "numeric",
+    month: "short",
+  }).format(new Date(iso + "T12:00:00"));
+}
+
 export function formatShortDate(iso: string): string {
   return new Intl.DateTimeFormat("en-MY", {
     day: "numeric",
@@ -30,20 +49,21 @@ export function formatShortDate(iso: string): string {
   }).format(new Date(iso + "T12:00:00"));
 }
 
-export function todayIso(): string {
-  const d = new Date();
+/** The calendar day of a time, on this phone. */
+export function isoDay(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
+export function todayIso(): string {
+  return isoDay(new Date());
+}
+
 /** Add calendar days to an ISO date (YYYY-MM-DD). */
 export function addDaysIso(iso: string, days: number): string {
   const d = new Date(iso + "T12:00:00");
   d.setDate(d.getDate() + days);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return isoDay(d);
 }

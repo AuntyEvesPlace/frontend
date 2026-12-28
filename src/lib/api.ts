@@ -48,6 +48,14 @@ export class ApiRequestError extends Error {
   }
 }
 
+/** Why a request failed, in words for staff. Anything but a clear "no" is the connection. */
+export function errorReason(error: unknown): string {
+  if (error instanceof ApiRequestError && error.status >= 400 && error.status < 500) {
+    return error.message;
+  }
+  return "Check your internet connection.";
+}
+
 export async function api<T>(
   path: string,
   options: RequestInit = {},

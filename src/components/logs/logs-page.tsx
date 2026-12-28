@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Clock3, Clock9, School, UserRound, Utensils } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -9,10 +9,23 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
-import { api } from "@/lib/api";
+import { LoadError } from "@/components/ui/load-error";
+import { ALL_CLASSES, StudentFinder } from "@/components/ui/student-finder";
+import { useListTop } from "@/hooks/use-list-top";
+import { useToday } from "@/hooks/use-today";
+import { api, errorReason } from "@/lib/api";
 import { statusLogLabel } from "@/lib/attendance-status";
+import { matchesName } from "@/lib/search";
 import type { AttendanceLog, AttendanceLogEvent } from "@/lib/types";
-import { cn, formatDate, formatTime } from "@/lib/utils";
+import {
+  addDaysIso,
+  cn,
+  formatDate,
+  formatDayMonth,
+  formatTime,
+  isoDay,
+  WEEKDAY_LABELS,
+} from "@/lib/utils";
 
 /** Children listed per day before "Show all". */
 const CHILDREN_SHOWN = 8;
@@ -64,57 +77,67 @@ function LogIcon({ log }: { log: AttendanceLog }) {
 
 /** What was done, without the child's name (the row already shows it). */
 function actionText(log: AttendanceLog): string {
+  const weekly = Number(log.flag_value);
+  // Lunch can be set ahead, so say which day it is for when that isn't the day it was marked.
+  const other =
+    log.date === markedDay(log) ? "" : ` for ${formatDayMonth(log.date)}`;
   switch (log.event_type ?? "status") {
     case "packed_lunch_recurrence":
-      return Number(log.flag_value) < 0
-        ? "stopped weekly packed lunch"
-        : "set weekly packed lunch";
+      // The backend stores the weekday as 0 to 6 when it starts and -1 to -7 when it stops.
+      return weekly < 0
+        ? `stopped packed lunch every ${WEEKDAY_LABELS[-weekly - 1]}`
+        : `set packed lunch every ${WEEKDAY_LABELS[weekly]}`;
     case "needs_packed_lunch":
-      return log.flag_value ? "set packed lunch" : "cleared packed lunch";
+      return (log.flag_value ? "set packed lunch" : "cleared packed lunch") + other;
     case "absent_to_school":
-      return log.flag_value ? "marked no lunch" : "cleared no lunch";
+      return (log.flag_value ? "marked no lunch" : "cleared no lunch") + other;
     default:
-      return `marked as ${statusLogLabel(log.status ?? "absent")}`;
+      return (log.status ? `marked as ${statusLogLabel(log.status)}` : "cleared the mark") + other;
   }
 }
 
+/** The day someone tapped, not the day the lunch or attendance is for. */
+function markedDay(log: AttendanceLog): string {
+  return isoDay(new Date(log.created_at));
+}
+
 /**
- * The entry that sums up a child's day: the newest one. Marking "no lunch" also
- * writes an "absent" entry straight after, so prefer the "no lunch" one then.
+ * "No lunch" used to write an "absent" entry straight after its own. Leave that one
+ * out, so one tap is one entry.
  */
-function latestEntry(entries: AttendanceLog[]): AttendanceLog {
-  const [latest] = entries;
-  if ((latest.event_type ?? "status") !== "status" || latest.status !== "absent") {
-    return latest;
-  }
-  const noLunch = entries.find(
-    (e) =>
-      e.event_type === "absent_to_school" &&
-      e.flag_value &&
-      e.teacher_id === latest.teacher_id &&
-      Date.parse(latest.created_at) - Date.parse(e.created_at) < 5000,
+function withoutRepeats(logs: AttendanceLog[]): AttendanceLog[] {
+  const sameTap = (a: AttendanceLog, b: AttendanceLog) =>
+    a.student_id === b.student_id &&
+    a.teacher_id === b.teacher_id &&
+    a.date === b.date &&
+    Math.abs(Date.parse(a.created_at) - Date.parse(b.created_at)) < 2000;
+  const noLunch = logs.filter((l) => l.event_type === "absent_to_school" && l.flag_value);
+  return logs.filter(
+    (log) =>
+      (log.event_type ?? "status") !== "status" ||
+      log.status !== "absent" ||
+      !noLunch.some((other) => sameTap(log, other)),
   );
-  return noLunch ?? latest;
 }
 
 function ChildLogs({ entries }: { entries: AttendanceLog[] }) {
   const [open, setOpen] = useState(false);
-  const latest = latestEntry(entries);
+  const [latest] = entries;
   const hasMore = entries.length > 1;
 
   const row = (
     <>
       <LogIcon log={latest} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-stone-900">
+        <span className="block break-words text-base font-semibold leading-snug text-stone-900">
           {latest.student_name}
         </span>
-        <span className="block text-xs leading-snug text-muted">
+        <span className="block text-sm leading-snug text-muted">
           {latest.teacher_name} {actionText(latest)}, {formatTime(latest.created_at)}
         </span>
       </span>
       {hasMore ? (
-        <span className="flex shrink-0 items-center gap-1 text-xs text-muted">
+        <span className="flex shrink-0 items-center gap-1 text-sm text-muted">
           {entries.length} entries
           <ChevronDown
             className={cn("h-4 w-4 transition-transform", open && "rotate-180")}
@@ -152,14 +175,8 @@ function ChildLogs({ entries }: { entries: AttendanceLog[] }) {
                 {formatTime(log.created_at)}
               </time>
               <span className="min-w-0 flex-1">
-                {log.event_type === "packed_lunch_recurrence" ? (
-                  log.message
-                ) : (
-                  <>
-                    <span className="font-semibold text-maroon">{log.teacher_name}</span>{" "}
-                    {actionText(log)}
-                  </>
-                )}
+                <span className="font-semibold text-maroon">{log.teacher_name}</span>{" "}
+                {actionText(log)}
               </span>
             </li>
           ))}
@@ -202,8 +219,8 @@ function DayLogs({
         onClick={() => setOpen(!open)}
       >
         <span>
-          <span className="block text-sm font-semibold text-maroon">{formatDate(day)}</span>
-          <span className="block text-xs text-muted">
+          <span className="block text-base font-semibold text-maroon">{formatDate(day)}</span>
+          <span className="block text-sm text-muted">
             {children.length} {children.length === 1 ? "child" : "children"} · {entries.length}{" "}
             {entries.length === 1 ? "entry" : "entries"}
           </span>
@@ -236,107 +253,237 @@ function DayLogs({
   );
 }
 
+type Period = "recent" | "today" | "yesterday" | "pick";
+
+const PERIODS: { value: Period; label: string }[] = [
+  { value: "recent", label: "Recent" },
+  { value: "today", label: "Today" },
+  { value: "yesterday", label: "Yesterday" },
+  { value: "pick", label: "Pick a day" },
+];
+
+/** The backend sends this many entries when no dates are chosen. */
+const RECENT_LIMIT = 200;
+
+function chipClass(selected: boolean): string {
+  return cn(
+    "h-11 rounded-lg border text-sm font-semibold transition-colors",
+    selected ? "border-maroon bg-maroon text-white" : "border-border bg-white text-stone-700",
+  );
+}
+
+/** From the start of the first day to the end of the last, on this phone's clock. */
+function logsPath(from: string, until: string): string {
+  if (!from) return "/api/v1/attendance/logs";
+  const params = new URLSearchParams({
+    marked_from: new Date(`${from}T00:00:00`).toISOString(),
+    marked_before: new Date(`${addDaysIso(until, 1)}T00:00:00`).toISOString(),
+  });
+  return `/api/v1/attendance/logs?${params}`;
+}
+
 export function LogsPage() {
+  const today = useToday();
   const [logs, setLogs] = useState<AttendanceLog[]>([]);
   const [loading, setLoading] = useState(true);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [period, setPeriod] = useState<Period>("recent");
+  const [pickedDay, setPickedDay] = useState("");
+  const [pickedUntil, setPickedUntil] = useState("");
+  const [search, setSearch] = useState("");
+  const [teacherId, setTeacherId] = useState<string | null>(null);
+  const { finderRef, listRef } = useListTop(search, teacherId ?? "");
 
+  const from =
+    period === "today"
+      ? today
+      : period === "yesterday"
+        ? addDaysIso(today, -1)
+        : period === "pick"
+          ? pickedDay
+          : "";
+  const until = period === "pick" && pickedUntil > from ? pickedUntil : from;
+  const path = logsPath(from, until);
+
+  const latestLoad = useRef(0);
   const load = useCallback(async () => {
+    const thisLoad = ++latestLoad.current;
     setLoading(true);
+    setLoadError("");
     try {
-      const query =
-        from && to
-          ? `/api/v1/attendance/logs?from=${from}&to=${to}`
-          : "/api/v1/attendance/logs";
-      const data = await api<AttendanceLog[]>(query);
-      setLogs(data);
+      const data = await api<AttendanceLog[]>(path);
+      if (thisLoad === latestLoad.current) setLogs(data);
+    } catch (e) {
+      if (thisLoad === latestLoad.current) setLoadError(errorReason(e));
     } finally {
-      setLoading(false);
+      if (thisLoad === latestLoad.current) setLoading(false);
     }
-  }, [from, to]);
+  }, [path]);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  const entries = useMemo(() => withoutRepeats(logs), [logs]);
+
+  const teachers = useMemo(() => {
+    const names = new Map(entries.map((log) => [log.teacher_id, log.teacher_name]));
+    return [...names].sort(([, a], [, b]) => a.localeCompare(b));
+  }, [entries]);
+
+  // Someone picked on one day may have no entries on the next.
+  const teacher = teachers.some(([id]) => id === teacherId) ? teacherId : null;
+  const filtering = search.trim().length > 0 || teacher !== null;
+
   const byDay = useMemo(() => {
     const map = new Map<string, AttendanceLog[]>();
-    for (const log of logs) {
-      const list = map.get(log.date) ?? [];
-      list.push(log);
-      map.set(log.date, list);
+    for (const log of entries) {
+      if (teacher !== null && log.teacher_id !== teacher) continue;
+      if (!matchesName(log.student_name, search)) continue;
+      const day = markedDay(log);
+      map.set(day, [...(map.get(day) ?? []), log]);
     }
-    for (const [, entries] of map) {
-      entries.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    }
-    return [...map.entries()].sort(([a], [b]) => b.localeCompare(a));
-  }, [logs]);
+    return [...map];
+  }, [entries, teacher, search]);
+
+  const waitingForDay = period === "pick" && !pickedDay;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Attendance logs"
-        description="Who marked whom, and when."
+    <div className="space-y-4">
+      <PageHeader title="Attendance logs" description="Who marked whom, and when." />
+
+      <StudentFinder
+        ref={finderRef}
+        search={search}
+        onSearchChange={setSearch}
+        classFilter={ALL_CLASSES}
+        onClassFilterChange={() => {}}
+        classes={[]}
       />
 
-      <div className="space-y-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="from-date">From</Label>
-            <Input
-              id="from-date"
-              type="date"
-              value={from}
-              onChange={(e) => setFrom(e.target.value)}
-              className="h-11"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="to-date">To</Label>
-            <Input
-              id="to-date"
-              type="date"
-              value={to}
-              onChange={(e) => setTo(e.target.value)}
-              className="h-11"
-            />
-          </div>
-        </div>
-        {(from || to) && (
-          <Button
+      <div className="grid grid-cols-4 gap-1" role="group" aria-label="Which days to show">
+        {PERIODS.map(({ value, label }) => (
+          <button
+            key={value}
             type="button"
-            variant="ghost"
-            size="sm"
-            className="h-8 text-dark-red"
-            onClick={() => {
-              setFrom("");
-              setTo("");
-            }}
+            aria-pressed={period === value}
+            className={cn(chipClass(period === value), "whitespace-nowrap text-[13px] sm:text-sm")}
+            onClick={() => setPeriod(value)}
           >
-            Clear dates
-          </Button>
-        )}
+            {label}
+          </button>
+        ))}
       </div>
 
-      {loading ? (
-        <ListSkeleton count={2} itemClassName="h-28" />
-      ) : byDay.length === 0 ? (
-        <EmptyState
-          title="No logs yet"
-          description={
-            from || to
-              ? "Nothing in this date range. Try clearing the filters."
-              : "Activity will show up here when attendance is marked."
-          }
-        />
-      ) : (
-        <div className="space-y-3">
-          {byDay.map(([day, entries], index) => (
-            <DayLogs key={day} day={day} entries={entries} defaultOpen={index === 0} />
+      {period === "pick" ? (
+        <div className="grid grid-cols-2 gap-3">
+          <div className="min-w-0 space-y-1.5">
+            <Label htmlFor="log-day">Day</Label>
+            <Input
+              id="log-day"
+              type="date"
+              value={pickedDay}
+              max={today}
+              onChange={(e) => setPickedDay(e.target.value)}
+              className="h-11"
+            />
+          </div>
+          <div className="min-w-0 space-y-1.5">
+            <Label htmlFor="log-until">Until (optional)</Label>
+            <Input
+              id="log-until"
+              type="date"
+              value={pickedUntil}
+              min={pickedDay}
+              max={today}
+              disabled={!pickedDay}
+              onChange={(e) => setPickedUntil(e.target.value)}
+              className="h-11"
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {!loading && !loadError && !waitingForDay && teachers.length > 1 ? (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by teacher">
+          <button
+            type="button"
+            aria-pressed={teacher === null}
+            className={cn(chipClass(teacher === null), "px-3")}
+            onClick={() => setTeacherId(null)}
+          >
+            All teachers
+          </button>
+          {teachers.map(([id, name]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={teacher === id}
+              className={cn(chipClass(teacher === id), "px-3")}
+              onClick={() => setTeacherId(id)}
+            >
+              {name}
+            </button>
           ))}
         </div>
-      )}
+      ) : null}
+
+      <div ref={listRef} className="space-y-3">
+        {waitingForDay ? (
+          <EmptyState title="Pick a day above" description="Add a second day to see a range." />
+        ) : loading ? (
+          <ListSkeleton count={2} itemClassName="h-28" />
+        ) : loadError ? (
+          <LoadError what="the logs" reason={loadError} onRetry={load} />
+        ) : (
+          <>
+            {period === "recent" && logs.length >= RECENT_LIMIT ? (
+              <p className="text-sm text-muted">
+                Showing the latest {RECENT_LIMIT} entries. Pick a day to see older ones.
+              </p>
+            ) : null}
+            {byDay.length === 0 ? (
+              filtering ? (
+                <EmptyState
+                  title="No matches"
+                  description="Try another name, teacher or day."
+                  action={
+                    <Button
+                      variant="secondary"
+                      className="h-11"
+                      onClick={() => {
+                        setSearch("");
+                        setTeacherId(null);
+                      }}
+                    >
+                      Clear filters
+                    </Button>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  title={period === "recent" ? "No logs yet" : "Nothing marked"}
+                  description={
+                    period === "recent"
+                      ? "Activity will show up here when attendance is marked."
+                      : "Nobody marked anything then. Try another day."
+                  }
+                />
+              )
+            ) : (
+              byDay.map(([day, dayEntries], index) => (
+                <DayLogs
+                  // Open every day that has a match, and go back to the newest after.
+                  key={`${day} ${filtering}`}
+                  day={day}
+                  entries={dayEntries}
+                  defaultOpen={filtering || index === 0}
+                />
+              ))
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

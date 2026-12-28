@@ -1,9 +1,9 @@
 "use client";
 
 import { Clock3, Clock9, Repeat, School, UserX, Utensils } from "lucide-react";
-import type { AttendanceStatus, AttendanceStudent } from "@/lib/types";
+import type { AttendanceChange, AttendanceStatus, AttendanceStudent } from "@/lib/types";
 import { statusAriaLabel } from "@/lib/attendance-status";
-import { cn, formatTime } from "@/lib/utils";
+import { cn, formatDayMonth, formatTime, isoDay, todayIso } from "@/lib/utils";
 
 const CARD_SHELL =
   "rounded-xl border px-4 py-4 transition-colors duration-200";
@@ -51,7 +51,7 @@ function cardAccent(student: AttendanceStudent, isHoliday: boolean): string {
   if (student.status === "present_pm") {
     return "border-red-100 bg-white shadow-[inset_4px_0_0_0_var(--color-present-pm)]";
   }
-  if (student.status === "absent") {
+  if (student.status_checked) {
     return "border-stone-300 bg-stone-50 shadow-[inset_4px_0_0_0_#78716c]";
   }
   return "border-red-100 bg-white";
@@ -74,56 +74,96 @@ function selectedButtonClass(
   }
 }
 
+/** Who last changed this child's day, and when. */
+function markedLine(student: AttendanceStudent, isHoliday: boolean): string {
+  const { marked_by, marked_at } = student;
+  const marked = isHoliday
+    ? student.status_checked
+    : student.needs_packed_lunch || student.absent_to_school;
+
+  if (isHoliday && !marked) return "Not marked yet";
+  if (!marked_by || !marked_at) {
+    if (!marked) return "Not marked yet";
+    // Also covers lunches set before the app recorded who set them.
+    return student.packed_lunch_recurring ? "Weekly packed lunch" : "Marked";
+  }
+
+  const day = isoDay(new Date(marked_at));
+  const when = day === todayIso() ? "" : ` on ${formatDayMonth(day)}`;
+  return `${marked ? "Marked" : "Changed"} by ${marked_by.name}${when} at ${formatTime(marked_at)}`;
+}
+
 interface StudentCardProps {
   student: AttendanceStudent;
-  onStatusChange: (studentId: string, status: AttendanceStatus) => void;
-  onFlagChange: (
-    studentId: string,
-    flag: "needs_packed_lunch" | "absent_to_school",
-    value: boolean,
-  ) => void;
+  onChange: (change: AttendanceChange) => void;
   /** Holiday days show Absent / Before 12 / After 12. School days hide them. */
   showAttendance: boolean;
   attendanceEditable: boolean;
-  pending?: boolean;
+  saving: boolean;
+  /** Set when the last change to this child wasn't saved. */
+  failedReason?: string;
+  onRetry: () => void;
 }
 
 export function StudentCard({
   student,
-  onStatusChange,
-  onFlagChange,
+  onChange,
   showAttendance,
   attendanceEditable,
-  pending,
+  saving,
+  failedReason,
+  onRetry,
 }: StudentCardProps) {
-  const locked = student.absent_to_school;
-  const canMarkAttendance = showAttendance && attendanceEditable && !pending;
-
-  const subtitle = !showAttendance
-    ? locked
-      ? "No lunch today"
-      : student.marked_by
-        ? `Marked by ${student.marked_by.name} at ${formatTime(student.marked_at)}`
-        : "Not marked yet"
-    : student.marked_by
-      ? `Marked by ${student.marked_by.name} at ${formatTime(student.marked_at)}`
-      : "Not marked yet";
+  const noLunch = student.absent_to_school;
+  const canMarkAttendance = showAttendance && attendanceEditable && !saving;
 
   return (
     <div
-      className={cn(CARD_SHELL, cardAccent(student, showAttendance), pending && "opacity-70")}
+      className={cn(CARD_SHELL, cardAccent(student, showAttendance), saving && "opacity-70")}
     >
-      <div className="min-w-0">
-        <p
-          className={cn(
-            "truncate text-base font-semibold leading-tight sm:text-lg",
-            locked && !showAttendance ? "text-stone-500" : "text-stone-900",
-          )}
-        >
-          {student.name}
-        </p>
-        <p className="mt-0.5 truncate text-xs text-muted sm:text-sm">{subtitle}</p>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p
+            className={cn(
+              "break-words text-lg font-semibold leading-tight",
+              noLunch && !showAttendance ? "text-stone-500" : "text-stone-900",
+            )}
+          >
+            {student.name}
+          </p>
+          <p className="mt-0.5 text-sm text-muted">
+            {saving ? "Saving…" : markedLine(student, showAttendance)}
+          </p>
+        </div>
+        {student.status_checked && canMarkAttendance ? (
+          <button
+            type="button"
+            aria-label={`Clear the mark for ${student.name}`}
+            className="-mr-2 -mt-2 h-11 shrink-0 px-2 text-sm font-semibold text-stone-600"
+            onClick={() => onChange({ clear_status: true })}
+          >
+            Clear
+          </button>
+        ) : null}
       </div>
+
+      {failedReason ? (
+        <div
+          role="alert"
+          className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-absent py-1 pl-3 text-sm text-dark-red"
+        >
+          <span>
+            <span className="font-semibold">Not saved.</span> {failedReason}
+          </span>
+          <button
+            type="button"
+            className="h-11 shrink-0 px-3 font-semibold underline"
+            onClick={onRetry}
+          >
+            Try again
+          </button>
+        </div>
+      ) : null}
 
       {!showAttendance ? (
         <div
@@ -133,28 +173,26 @@ export function StudentCard({
         >
           <button
             type="button"
-            disabled={pending || locked}
+            disabled={saving}
             aria-pressed={student.needs_packed_lunch}
             title={
               student.packed_lunch_recurring
                 ? "Packed lunch (every week)"
                 : "Packed lunch"
             }
-            onClick={() => {
-              if (pending || locked) return;
-              onFlagChange(
-                student.student_id,
-                "needs_packed_lunch",
-                !student.needs_packed_lunch,
-              );
-            }}
+            onClick={() =>
+              onChange(
+                noLunch
+                  ? { absent_to_school: false, needs_packed_lunch: true }
+                  : { needs_packed_lunch: !student.needs_packed_lunch },
+              )
+            }
             className={cn(
               ACTION_BTN,
               selectedButtonClass("maroon", student.needs_packed_lunch),
               student.packed_lunch_recurring &&
                 !student.needs_packed_lunch &&
                 "ring-2 ring-maroon/30 ring-offset-1",
-              locked && "opacity-45",
             )}
           >
             <Utensils className="h-5 w-5 shrink-0" aria-hidden />
@@ -167,20 +205,13 @@ export function StudentCard({
           </button>
           <button
             type="button"
-            disabled={pending}
-            aria-pressed={student.absent_to_school}
+            disabled={saving}
+            aria-pressed={noLunch}
             title="No lunch"
-            onClick={() => {
-              if (pending) return;
-              onFlagChange(
-                student.student_id,
-                "absent_to_school",
-                !student.absent_to_school,
-              );
-            }}
+            onClick={() => onChange({ absent_to_school: !noLunch })}
             className={cn(
               ACTION_BTN,
-              selectedButtonClass("stone", student.absent_to_school),
+              selectedButtonClass("stone", noLunch),
             )}
           >
             <School className="h-5 w-5 shrink-0" aria-hidden />
@@ -195,7 +226,7 @@ export function StudentCard({
             aria-label={`${student.name} attendance`}
           >
             {SEGMENTS.map(({ status, icon: Icon, shortLabel, label }) => {
-              const selected = student.status === status;
+              const selected = student.status_checked && student.status === status;
               const kind =
                 status === "absent"
                   ? "absent"
@@ -211,8 +242,7 @@ export function StudentCard({
                   aria-label={label}
                   aria-pressed={selected}
                   onClick={() => {
-                    if (!canMarkAttendance || selected) return;
-                    onStatusChange(student.student_id, status);
+                    if (!selected) onChange({ status });
                   }}
                   className={cn(
                     ACTION_BTN,
@@ -227,9 +257,12 @@ export function StudentCard({
             })}
           </div>
           {!attendanceEditable ? (
-            <p className="mt-2 text-xs text-muted">Mark arrival on the day</p>
+            <p className="mt-2 text-sm text-muted">Mark arrival on the day</p>
           ) : null}
-          <p className="sr-only">Current status: {statusAriaLabel(student.status)}</p>
+          <p className="sr-only">
+            Current status:{" "}
+            {student.status_checked ? statusAriaLabel(student.status) : "Not marked yet"}
+          </p>
         </>
       )}
     </div>
