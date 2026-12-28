@@ -1,5 +1,6 @@
 import { Clock3, Clock9, School, Users, Utensils } from "lucide-react";
 import type { AttendanceCounts } from "@/lib/attendance-counts";
+import { classColor } from "@/lib/class-colors";
 import { cn } from "@/lib/utils";
 
 export type CategoryFilter =
@@ -120,11 +121,16 @@ function ClassStatCard({
       ];
 
   return (
-    <div className="rounded-xl border border-red-100 bg-white px-3 py-2.5">
-      <p className="truncate text-xs font-semibold uppercase tracking-wide text-dark-red">
+    <div className="overflow-hidden rounded-xl border border-stone-200 bg-white">
+      <p
+        className={cn(
+          "truncate px-3 py-1 text-xs font-semibold uppercase tracking-wide text-white",
+          classColor(className).bg,
+        )}
+      >
         {shortName}
       </p>
-      <div className="mt-2 grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-2 px-3 py-2.5">
         {cells.map((cell) => (
           <div key={cell.label}>
             <p

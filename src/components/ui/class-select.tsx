@@ -5,6 +5,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ClassLabel } from "@/components/ui/class-label";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +40,7 @@ export function ClassSelect({
         <SelectContent>
           {classes.map((c) => (
             <SelectItem key={c} value={c}>
-              {c}
+              <ClassLabel name={c} />
             </SelectItem>
           ))}
         </SelectContent>

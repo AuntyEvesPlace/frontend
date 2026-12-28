@@ -9,6 +9,7 @@ import {
 } from "@/components/attendance/attendance-summary";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
+import { ClassLabel } from "@/components/ui/class-label";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { Input } from "@/components/ui/input";
@@ -24,9 +25,10 @@ import { useAttendancePoll } from "@/hooks/use-attendance-poll";
 import { api } from "@/lib/api";
 import { attendanceDayChanged, mergeAttendance } from "@/lib/attendance-merge";
 import { countAttendance, countByClass } from "@/lib/attendance-counts";
+import { classColor } from "@/lib/class-colors";
 import { sortByClassOrder, useClasses } from "@/lib/classes";
 import type { AttendanceDay, AttendanceStatus, AttendanceStudent } from "@/lib/types";
-import { addDaysIso, formatDate, todayIso } from "@/lib/utils";
+import { addDaysIso, cn, formatDate, todayIso } from "@/lib/utils";
 
 const TEACHER_FLAG_AHEAD_DAYS = 30;
 
@@ -302,7 +304,7 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
                 <SelectItem value="all">All classes</SelectItem>
                 {classOptions.map((c) => (
                   <SelectItem key={c} value={c}>
-                    {c}
+                    <ClassLabel name={c} />
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -394,35 +396,34 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
             const classCounts = countsByClass.get(className);
             return (
               <section key={className}>
-                <div className="mb-3 space-y-1 border-b border-red-100 pb-2">
+                <div
+                  className={cn(
+                    "mb-3 space-y-0.5 rounded-lg px-4 py-2.5 text-white",
+                    classColor(className).bg,
+                  )}
+                >
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-base font-semibold text-dark-red sm:text-lg">
-                      {className}
-                    </h2>
-                    <span className="shrink-0 text-sm text-muted">
+                    <h2 className="text-base font-semibold sm:text-lg">{className}</h2>
+                    <span className="shrink-0 text-sm">
                       {students.length} {students.length === 1 ? "child" : "children"}
                     </span>
                   </div>
                   {classCounts && !categoryFilter ? (
                     isHoliday ? (
-                      <p className="text-sm tabular-nums text-stone-600">
-                        <span className="font-semibold text-maroon">{classCounts.present}</span>{" "}
-                        present
+                      <p className="text-sm tabular-nums">
+                        <span className="font-semibold">{classCounts.present}</span> present
                         {" · "}
-                        <span className="font-medium text-maroon">{classCounts.am}</span> before 12
+                        <span className="font-semibold">{classCounts.am}</span> before 12
                         {" · "}
-                        <span className="font-medium text-present-pm">{classCounts.pm}</span> after
-                        12
+                        <span className="font-semibold">{classCounts.pm}</span> after 12
                       </p>
                     ) : classCounts.packedLunch > 0 || classCounts.absentToSchool > 0 ? (
-                      <p className="text-sm tabular-nums text-stone-600">
-                        <span className="font-semibold text-maroon">{classCounts.packedLunch}</span>{" "}
-                        packed lunch
+                      <p className="text-sm tabular-nums">
+                        <span className="font-semibold">{classCounts.packedLunch}</span> packed
+                        lunch
                         {" · "}
-                        <span className="font-medium text-stone-500">
-                          {classCounts.absentToSchool}
-                        </span>{" "}
-                        no lunch
+                        <span className="font-semibold">{classCounts.absentToSchool}</span> no
+                        lunch
                       </p>
                     ) : null
                   ) : null}

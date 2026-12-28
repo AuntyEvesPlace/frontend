@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ClassLabel } from "@/components/ui/class-label";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { Input } from "@/components/ui/input";
@@ -471,9 +472,7 @@ export function CalendarPage() {
                           <p className="truncate font-semibold text-stone-900">
                             {rule.student_name}
                           </p>
-                          <p className="truncate text-sm text-muted">
-                            {rule.class_name}
-                          </p>
+                          <ClassLabel name={rule.class_name} className="flex text-sm" />
                         </div>
                         {isAdmin ? (
                           <Button

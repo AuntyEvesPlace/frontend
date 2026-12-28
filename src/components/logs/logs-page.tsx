@@ -1,18 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Clock3, Clock9, School, UserRound, Utensils } from "lucide-react";
+import { ChevronDown, Clock3, Clock9, School, UserRound, Utensils } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { api } from "@/lib/api";
 import { statusLogLabel } from "@/lib/attendance-status";
-import type { AttendanceLog, AttendanceLogEvent, AttendanceStatus } from "@/lib/types";
+import type { AttendanceLog, AttendanceLogEvent } from "@/lib/types";
 import { cn, formatDate, formatTime } from "@/lib/utils";
+
+/** Children listed per day before "Show all". */
+const CHILDREN_SHOWN = 8;
 
 function LogIcon({ log }: { log: AttendanceLog }) {
   const eventType: AttendanceLogEvent = log.event_type ?? "status";
@@ -59,46 +62,177 @@ function LogIcon({ log }: { log: AttendanceLog }) {
   );
 }
 
-function LogMessage({ log }: { log: AttendanceLog }) {
-  const eventType: AttendanceLogEvent = log.event_type ?? "status";
-  if (eventType === "packed_lunch_recurrence") {
-    return (
-      <p className="min-w-0 flex-1 text-sm leading-snug text-stone-800">{log.message}</p>
-    );
+/** What was done, without the child's name (the row already shows it). */
+function actionText(log: AttendanceLog): string {
+  switch (log.event_type ?? "status") {
+    case "packed_lunch_recurrence":
+      return Number(log.flag_value) < 0
+        ? "stopped weekly packed lunch"
+        : "set weekly packed lunch";
+    case "needs_packed_lunch":
+      return log.flag_value ? "set packed lunch" : "cleared packed lunch";
+    case "absent_to_school":
+      return log.flag_value ? "marked no lunch" : "cleared no lunch";
+    default:
+      return `marked as ${statusLogLabel(log.status ?? "absent")}`;
   }
-  if (eventType !== "status") {
-    return (
-      <p className="min-w-0 flex-1 text-sm leading-snug text-stone-800">
-        <span className="font-semibold text-maroon">{log.teacher_name}</span>
-        {eventType === "needs_packed_lunch"
-          ? log.flag_value
-            ? " set packed lunch for "
-            : " cleared packed lunch for "
-          : log.flag_value
-            ? " marked no lunch for "
-            : " cleared no lunch for "}
-        {log.student_name}
-      </p>
-    );
-  }
+}
 
-  const status = (log.status ?? "absent") as AttendanceStatus;
-  const label = statusLogLabel(status);
-  return (
-    <p className="min-w-0 flex-1 text-sm leading-snug text-stone-800">
-      <span className="font-semibold text-maroon">{log.teacher_name}</span>
-      {" marked "}
-      {log.student_name}
-      {" as "}
-      <span
-        className={cn(
-          status === "absent" ? "text-muted" : "text-dark-red",
-          status === "present_pm" && "text-present-pm",
-        )}
-      >
-        {label}
+/**
+ * The entry that sums up a child's day: the newest one. Marking "no lunch" also
+ * writes an "absent" entry straight after, so prefer the "no lunch" one then.
+ */
+function latestEntry(entries: AttendanceLog[]): AttendanceLog {
+  const [latest] = entries;
+  if ((latest.event_type ?? "status") !== "status" || latest.status !== "absent") {
+    return latest;
+  }
+  const noLunch = entries.find(
+    (e) =>
+      e.event_type === "absent_to_school" &&
+      e.flag_value &&
+      e.teacher_id === latest.teacher_id &&
+      Date.parse(latest.created_at) - Date.parse(e.created_at) < 5000,
+  );
+  return noLunch ?? latest;
+}
+
+function ChildLogs({ entries }: { entries: AttendanceLog[] }) {
+  const [open, setOpen] = useState(false);
+  const latest = latestEntry(entries);
+  const hasMore = entries.length > 1;
+
+  const row = (
+    <>
+      <LogIcon log={latest} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold text-stone-900">
+          {latest.student_name}
+        </span>
+        <span className="block text-xs leading-snug text-muted">
+          {latest.teacher_name} {actionText(latest)}, {formatTime(latest.created_at)}
+        </span>
       </span>
-    </p>
+      {hasMore ? (
+        <span className="flex shrink-0 items-center gap-1 text-xs text-muted">
+          {entries.length} entries
+          <ChevronDown
+            className={cn("h-4 w-4 transition-transform", open && "rotate-180")}
+            aria-hidden
+          />
+        </span>
+      ) : null}
+    </>
+  );
+
+  const rowClass = "flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left";
+
+  return (
+    <li>
+      {hasMore ? (
+        <button
+          type="button"
+          className={rowClass}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {row}
+        </button>
+      ) : (
+        <div className={rowClass}>{row}</div>
+      )}
+      {open ? (
+        <ul className="space-y-1.5 bg-stone-50 py-2.5 pl-14 pr-4">
+          {entries.map((log) => (
+            <li key={log.id} className="flex gap-2 text-sm leading-snug text-stone-800">
+              <time
+                dateTime={log.created_at}
+                className="w-16 shrink-0 tabular-nums text-muted"
+              >
+                {formatTime(log.created_at)}
+              </time>
+              <span className="min-w-0 flex-1">
+                {log.event_type === "packed_lunch_recurrence" ? (
+                  log.message
+                ) : (
+                  <>
+                    <span className="font-semibold text-maroon">{log.teacher_name}</span>{" "}
+                    {actionText(log)}
+                  </>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+function DayLogs({
+  day,
+  entries,
+  defaultOpen,
+}: {
+  day: string;
+  entries: AttendanceLog[];
+  defaultOpen: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [showAll, setShowAll] = useState(false);
+
+  const children = useMemo(() => {
+    const map = new Map<string, AttendanceLog[]>();
+    for (const log of entries) {
+      const list = map.get(log.student_id) ?? [];
+      list.push(log);
+      map.set(log.student_id, list);
+    }
+    return [...map.entries()];
+  }, [entries]);
+
+  const visible = showAll ? children : children.slice(0, CHILDREN_SHOWN);
+
+  return (
+    <Card className="overflow-hidden border-red-100">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span>
+          <span className="block text-sm font-semibold text-maroon">{formatDate(day)}</span>
+          <span className="block text-xs text-muted">
+            {children.length} {children.length === 1 ? "child" : "children"} · {entries.length}{" "}
+            {entries.length === 1 ? "entry" : "entries"}
+          </span>
+        </span>
+        <ChevronDown
+          className={cn("h-5 w-5 shrink-0 text-muted transition-transform", open && "rotate-180")}
+          aria-hidden
+        />
+      </button>
+
+      {open ? (
+        <>
+          <ul className="divide-y divide-stone-100 border-t border-red-50">
+            {visible.map(([studentId, childEntries]) => (
+              <ChildLogs key={studentId} entries={childEntries} />
+            ))}
+          </ul>
+          {children.length > CHILDREN_SHOWN ? (
+            <button
+              type="button"
+              className="min-h-11 w-full border-t border-red-50 px-4 text-sm font-semibold text-dark-red"
+              onClick={() => setShowAll(!showAll)}
+            >
+              {showAll ? "Show fewer" : `Show all ${children.length} children`}
+            </button>
+          ) : null}
+        </>
+      ) : null}
+    </Card>
   );
 }
 
@@ -197,52 +331,9 @@ export function LogsPage() {
           }
         />
       ) : (
-        <div className="max-h-[calc(100vh-16rem)] space-y-4 overflow-y-auto pb-2">
-          {byDay.map(([day, entries]) => (
-            <Card key={day} className="border-red-100">
-              <CardHeader className="gap-0.5 border-b border-red-50 pb-3">
-                <CardTitle className="text-sm font-semibold">{formatDate(day)}</CardTitle>
-                <p className="text-xs text-muted">
-                  {entries.length} {entries.length === 1 ? "entry" : "entries"}
-                </p>
-              </CardHeader>
-
-              <CardContent className="px-4 pb-3 pt-4">
-                <ul className="space-y-0.5">
-                  {entries.map((log, index) => (
-                    <li key={log.id} className="flex min-h-11 items-stretch">
-                      <div className="flex w-5 shrink-0 flex-col items-center">
-                        {index > 0 ? (
-                          <div className="w-px flex-1 bg-red-200/80" aria-hidden />
-                        ) : (
-                          <div className="flex-1" aria-hidden />
-                        )}
-                        <div
-                          className="h-2.5 w-2.5 shrink-0 rounded-full border-2 border-dark-red bg-white"
-                          aria-hidden
-                        />
-                        {index < entries.length - 1 ? (
-                          <div className="w-px flex-1 bg-red-200/80" aria-hidden />
-                        ) : (
-                          <div className="flex-1" aria-hidden />
-                        )}
-                      </div>
-
-                      <div className="flex min-w-0 flex-1 items-center gap-2.5 py-2 pl-3 sm:gap-3">
-                        <LogIcon log={log} />
-                        <time
-                          dateTime={log.created_at}
-                          className="w-12 shrink-0 text-[11px] tabular-nums text-muted sm:w-14"
-                        >
-                          {formatTime(log.created_at)}
-                        </time>
-                        <LogMessage log={log} />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
+        <div className="space-y-3">
+          {byDay.map(([day, entries], index) => (
+            <DayLogs key={day} day={day} entries={entries} defaultOpen={index === 0} />
           ))}
         </div>
       )}

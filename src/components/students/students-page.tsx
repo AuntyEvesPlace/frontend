@@ -5,6 +5,7 @@ import { Pencil, Plus, UserMinus } from "lucide-react";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ClassLabel } from "@/components/ui/class-label";
 import { ClassSelect } from "@/components/ui/class-select";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -156,7 +157,7 @@ export function StudentsPage() {
               <CardContent className="flex items-center justify-between gap-3 py-3.5">
                 <div className="min-w-0">
                   <p className="truncate font-medium">{student.name}</p>
-                  <p className="text-xs text-muted">{student.class_name}</p>
+                  <ClassLabel name={student.class_name} className="flex text-xs" />
                 </div>
                 <div className="flex shrink-0 gap-0.5">
                   <Button

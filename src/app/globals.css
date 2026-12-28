@@ -15,6 +15,12 @@
   --color-present-border: #7f1d1d;
   --color-present-pm: #d97706;
   --color-present-pm-muted: #fffbeb;
+  --color-std-1: #a62b62;
+  --color-std-2: #b4470f;
+  --color-std-3: #4d7c0f;
+  --color-std-4: #0f766e;
+  --color-std-5: #1d5fa8;
+  --color-std-6: #6d3fa0;
   --font-sans: var(--font-dm-sans);
   --radius-lg: 0.75rem;
 }
