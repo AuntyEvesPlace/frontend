@@ -8,13 +8,15 @@ import {
   useMemo,
   useState,
 } from "react";
-import { api, ApiRequestError } from "@/lib/api";
-import { clearTokens, hasTokens } from "@/lib/auth";
+import { api, ApiRequestError, refreshLogin } from "@/lib/api";
+import { finishSignOut, getAccessToken, signOut } from "@/lib/auth";
 import type { Teacher } from "@/lib/types";
 
 interface AuthContextValue {
   user: Teacher | null;
   loading: boolean;
+  /** The server could not be reached, so we do not know if they are signed in. */
+  unreachable: boolean;
   isAdmin: boolean;
   refreshUser: () => Promise<boolean>;
   logout: () => Promise<void>;
@@ -25,22 +27,27 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<Teacher | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unreachable, setUnreachable] = useState(false);
 
   const refreshUser = useCallback(async (): Promise<boolean> => {
-    if (!hasTokens()) {
-      setUser(null);
-      setLoading(false);
-      return false;
-    }
     try {
+      if (!getAccessToken()) {
+        // The browser may have cleared the token but kept the session cookie.
+        const result = (await finishSignOut()) ? "denied" : await refreshLogin();
+        if (result !== "ok") {
+          setUser(null);
+          setUnreachable(result === "unreachable");
+          return false;
+        }
+      }
       const me = await api<Teacher>("/api/v1/auth/me");
       setUser(me);
+      setUnreachable(false);
       return true;
     } catch (e) {
       setUser(null);
-      if (e instanceof ApiRequestError && e.status === 401) {
-        clearTokens();
-      }
+      // api() has already cleared the login if the server refused it.
+      setUnreachable(!(e instanceof ApiRequestError && e.status === 401));
       return false;
     } finally {
       setLoading(false);
@@ -52,12 +59,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshUser]);
 
   const logout = useCallback(async () => {
-    try {
-      await api("/api/v1/auth/logout", { method: "POST" });
-    } catch {
-      // still clear locally
-    }
-    clearTokens();
+    await signOut();
     setUser(null);
     window.location.href = "/login";
   }, []);
@@ -66,11 +68,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     () => ({
       user,
       loading,
+      unreachable,
       isAdmin: user?.role === "admin",
       refreshUser,
       logout,
     }),
-    [user, loading, refreshUser, logout],
+    [user, loading, unreachable, refreshUser, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,5 +1,5 @@
 export type TeacherRole = "admin" | "teacher";
-export type TeacherAuthMode = "oauth" | "local";
+export type TeacherAuthMode = "oauth" | "local" | "link";
 export type AttendanceStatus = "absent" | "present_am" | "present_pm";
 
 export interface Teacher {
@@ -15,9 +15,22 @@ export interface Teacher {
   can_manage_roles?: boolean;
 }
 
-export interface TeacherWithCredentials {
-  teacher: Teacher;
-  generated_password: string | null;
+export interface LoginLink {
+  token: string;
+  expires_at: string;
+}
+
+export interface PendingInvite {
+  id: string;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface DeviceSession {
+  id: string;
+  device: string;
+  created_at: string;
+  last_used_at: string;
 }
 
 export interface Student {
@@ -81,12 +94,6 @@ export interface PackedLunchRecurrence {
   active: boolean;
   created_at: string;
   deactivated_at: string | null;
-}
-
-export interface TokenResponse {
-  access_token: string;
-  refresh_token: string;
-  token_type: string;
 }
 
 export interface ApiError {

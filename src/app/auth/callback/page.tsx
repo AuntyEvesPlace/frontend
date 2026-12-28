@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { setTokens } from "@/lib/auth";
+import { saveTokenLogin } from "@/lib/auth";
 import { useAuth } from "@/components/providers/auth-provider";
 
 function readTokensFromUrl(): { access: string | null; refresh: string | null } {
@@ -30,10 +30,10 @@ function CallbackHandler() {
       return;
     }
 
-    setTokens(access, refresh);
     window.history.replaceState({}, "", "/auth/callback");
 
-    refreshUser()
+    saveTokenLogin(access, refresh)
+      .then(refreshUser)
       .then((ok) => {
         if (ok) router.replace("/attendance");
         else setError("Could not verify your session. The server may still be waking up — try again.");

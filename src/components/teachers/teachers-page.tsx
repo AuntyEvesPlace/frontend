@@ -1,8 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, Mail, Plus, Shield, ShieldOff, User, UserMinus } from "lucide-react";
+import {
+  Link2,
+  Mail,
+  Plus,
+  Shield,
+  ShieldOff,
+  Smartphone,
+  User,
+  UserMinus,
+} from "lucide-react";
+import { LoginLinkDialog } from "@/components/auth/login-link-dialog";
 import { PageHeader } from "@/components/layout/page-header";
+import { DevicesDialog } from "@/components/teachers/devices-dialog";
 import { useAuth } from "@/components/providers/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -19,17 +30,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { api } from "@/lib/api";
-import type { Teacher, TeacherRole, TeacherWithCredentials } from "@/lib/types";
+import type { PendingInvite, Teacher, TeacherRole } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type RoleAction = { id: string; role: TeacherRole; name: string };
-type InviteMode = "oauth" | "local";
-type CredentialsReveal = {
-  name: string;
-  username: string;
-  password: string;
-  title: string;
-};
+type InviteMode = "link" | "oauth";
+const INVITE_MODES: { mode: InviteMode; label: string }[] = [
+  { mode: "link", label: "Link" },
+  { mode: "oauth", label: "Email" },
+];
 
 export function TeachersPage() {
   const { user, refreshUser } = useAuth();
@@ -38,21 +47,28 @@ export function TeachersPage() {
   const [open, setOpen] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [roleAction, setRoleAction] = useState<RoleAction | null>(null);
-  const [inviteMode, setInviteMode] = useState<InviteMode>("oauth");
+  const [inviteMode, setInviteMode] = useState<InviteMode>("link");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [username, setUsername] = useState("");
   const [error, setError] = useState("");
-  const [credentials, setCredentials] = useState<CredentialsReveal | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [invites, setInvites] = useState<PendingInvite[]>([]);
+  const [invitingByLink, setInvitingByLink] = useState(false);
+  const [linkFor, setLinkFor] = useState<Teacher | null>(null);
+  const [devicesFor, setDevicesFor] = useState<Teacher | null>(null);
 
   const canManageRoles = user?.can_manage_roles ?? false;
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await api<Teacher[]>("/api/v1/teachers");
-      setTeachers(data);
+      const [teacherList, inviteList] = await Promise.all([
+        api<Teacher[]>("/api/v1/teachers"),
+        api<PendingInvite[]>("/api/v1/teachers/invites"),
+      ]);
+      setTeachers(teacherList);
+      setInvites(inviteList);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load teachers");
     } finally {
       setLoading(false);
     }
@@ -65,34 +81,35 @@ export function TeachersPage() {
   const resetInviteForm = () => {
     setName("");
     setEmail("");
-    setUsername("");
-    setInviteMode("oauth");
+    setInviteMode("link");
     setError("");
+  };
+
+  const cancelInvite = async (id: string) => {
+    setError("");
+    try {
+      await api(`/api/v1/teachers/invites/${id}`, { method: "DELETE" });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to cancel invite");
+    }
   };
 
   const invite = async () => {
     setError("");
+    if (inviteMode === "link") {
+      setOpen(false);
+      setInvitingByLink(true);
+      return;
+    }
     try {
-      const body =
-        inviteMode === "oauth"
-          ? { name, email, role: "teacher" as const }
-          : { name, username: username.trim().toLowerCase(), role: "teacher" as const };
-      const res = await api<TeacherWithCredentials>("/api/v1/teachers", {
+      await api<Teacher>("/api/v1/teachers", {
         method: "POST",
-        body: JSON.stringify(body),
+        body: JSON.stringify({ name, email, role: "teacher" }),
       });
       setOpen(false);
       resetInviteForm();
       await load();
-      if (res.generated_password && res.teacher.username) {
-        setCredentials({
-          name: res.teacher.name,
-          username: res.teacher.username,
-          password: res.generated_password,
-          title: "Teacher created",
-        });
-        setCopied(false);
-      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Invite failed");
     }
@@ -126,45 +143,13 @@ export function TeachersPage() {
     }
   };
 
-  const resetPassword = async (teacher: Teacher) => {
-    setError("");
-    try {
-      const res = await api<{ generated_password: string }>(
-        `/api/v1/teachers/${teacher.id}/reset-password`,
-        { method: "POST" },
-      );
-      setCredentials({
-        name: teacher.name,
-        username: teacher.username ?? "",
-        password: res.generated_password,
-        title: "Password reset",
-      });
-      setCopied(false);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to reset password");
-    }
-  };
-
-  const copyCredentials = async () => {
-    if (!credentials) return;
-    const text = `Username: ${credentials.username}\nPassword: ${credentials.password}`;
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
-
-  const inviteValid =
-    Boolean(name.trim()) &&
-    (inviteMode === "oauth" ? Boolean(email.trim()) : Boolean(username.trim()));
+  const inviteValid = inviteMode === "link" || Boolean(name.trim() && email.trim());
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Teachers"
-        description="Invite staff by email (OAuth) or username (password login)."
+        description="Send each teacher a sign-in link. They tap it and stay signed in."
         action={
           <Button
             onClick={() => {
@@ -179,8 +164,30 @@ export function TeachersPage() {
         }
       />
 
-      {error && !open && !confirmId && !roleAction && !credentials ? (
+      {error && !open && !confirmId && !roleAction ? (
         <ErrorBanner message={error} />
+      ) : null}
+
+      {invites.length > 0 ? (
+        <Card>
+          <CardContent className="space-y-2 py-3.5">
+            <p className="text-sm font-medium">Invite links not used yet</p>
+            {invites.map((pending) => (
+              <div key={pending.id} className="flex items-center justify-between gap-3">
+                <p className="text-xs text-muted">
+                  Created{" "}
+                  {new Date(pending.created_at).toLocaleString(undefined, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}
+                </p>
+                <Button size="sm" variant="ghost" onClick={() => cancelInvite(pending.id)}>
+                  Cancel
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
       ) : null}
 
       {loading ? (
@@ -206,12 +213,16 @@ export function TeachersPage() {
         <div className="space-y-2">
           {teachers.map((teacher) => {
             const isLocal = teacher.auth_mode === "local";
-            const identity = isLocal
-              ? teacher.username ?? "—"
-              : teacher.email ?? "—";
+            const isLink = teacher.auth_mode === "link";
+            const identity = isLink
+              ? "Joined by link"
+              : (isLocal ? teacher.username : teacher.email) ?? "—";
+            // Signing in as another admin is reserved for the main admin.
+            const canManageSignIn =
+              teacher.role !== "admin" || canManageRoles || teacher.id === user?.id;
             return (
               <Card key={teacher.id}>
-                <CardContent className="flex items-center justify-between gap-3 py-3.5">
+                <CardContent className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <p className="truncate font-medium">
                       {teacher.name}
@@ -221,11 +232,13 @@ export function TeachersPage() {
                         </span>
                       )}
                       <span className="ml-2 text-xs font-normal text-muted">
-                        {isLocal ? "username" : "email"}
+                        {isLink ? "link" : isLocal ? "username" : "email"}
                       </span>
                     </p>
                     <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-muted">
-                      {isLocal ? (
+                      {isLink ? (
+                        <Link2 className="h-3 w-3 shrink-0" />
+                      ) : isLocal ? (
                         <User className="h-3 w-3 shrink-0" />
                       ) : (
                         <Mail className="h-3 w-3 shrink-0" />
@@ -237,15 +250,22 @@ export function TeachersPage() {
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    {isLocal ? (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Reset password for ${teacher.name}`}
-                        onClick={() => resetPassword(teacher)}
-                      >
-                        <KeyRound className="h-4 w-4 text-muted" />
-                      </Button>
+                    {canManageSignIn ? (
+                      <>
+                        <Button variant="secondary" size="sm" onClick={() => setLinkFor(teacher)}>
+                          <Link2 className="h-4 w-4" />
+                          Generate new link
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Phones signed in as ${teacher.name}`}
+                          title="Signed-in phones"
+                          onClick={() => setDevicesFor(teacher)}
+                        >
+                          <Smartphone className="h-4 w-4 text-muted" />
+                        </Button>
+                      </>
                     ) : null}
                     {canManageRoles && teacher.id !== user?.id ? (
                       teacher.role === "admin" ? (
@@ -298,6 +318,30 @@ export function TeachersPage() {
         </div>
       )}
 
+      {invitingByLink ? (
+        <LoginLinkDialog
+          path="/api/v1/teachers/invites"
+          title="Invite a new teacher"
+          description="They open this, type their name, and they're in."
+          onClose={() => {
+            setInvitingByLink(false);
+            load();
+          }}
+        />
+      ) : null}
+      {linkFor ? (
+        <LoginLinkDialog
+          path={`/api/v1/teachers/${linkFor.id}/login-link`}
+          title={`New link for ${linkFor.name}`}
+          description="Any earlier unused link stops working. Phones already signed in stay signed in."
+          name={linkFor.name}
+          onClose={() => setLinkFor(null)}
+        />
+      ) : null}
+      {devicesFor ? (
+        <DevicesDialog teacher={devicesFor} onClose={() => setDevicesFor(null)} />
+      ) : null}
+
       <Dialog
         open={open}
         onOpenChange={(next) => {
@@ -309,123 +353,56 @@ export function TeachersPage() {
           <DialogHeader>
             <DialogTitle>Invite teacher</DialogTitle>
             <DialogDescription>
-              Choose email (Google / Microsoft / Yahoo) or username + generated
-              password.
+              {inviteMode === "link"
+                ? "Create a link for one new teacher. They tap it and type their name."
+                : "They sign in with Google, Microsoft or Yahoo."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setInviteMode("oauth")}
-                className={cn(
-                  "rounded-lg border px-3 py-2 text-sm font-semibold transition-colors",
-                  inviteMode === "oauth"
-                    ? "border-maroon bg-maroon text-white"
-                    : "border-border bg-white text-stone-700 hover:bg-stone-50",
-                )}
-              >
-                Email
-              </button>
-              <button
-                type="button"
-                onClick={() => setInviteMode("local")}
-                className={cn(
-                  "rounded-lg border px-3 py-2 text-sm font-semibold transition-colors",
-                  inviteMode === "local"
-                    ? "border-maroon bg-maroon text-white"
-                    : "border-border bg-white text-stone-700 hover:bg-stone-50",
-                )}
-              >
-                Username
-              </button>
+              {INVITE_MODES.map(({ mode, label }) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setInviteMode(mode)}
+                  className={cn(
+                    "rounded-lg border px-3 py-2 text-sm font-semibold transition-colors",
+                    inviteMode === mode
+                      ? "border-maroon bg-maroon text-white"
+                      : "border-border bg-white text-stone-700 hover:bg-stone-50",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="t-name">Name</Label>
-              <Input id="t-name" value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-            {inviteMode === "oauth" ? (
-              <div className="space-y-1.5">
-                <Label htmlFor="t-email">Email</Label>
-                <Input
-                  id="t-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
+            {inviteMode === "link" ? (
+              <p className="text-sm text-muted">
+                For a teacher already on the list, close this and use Generate new link beside
+                their name instead.
+              </p>
             ) : (
-              <div className="space-y-1.5">
-                <Label htmlFor="t-username">Username</Label>
-                <Input
-                  id="t-username"
-                  autoComplete="off"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value.toLowerCase())}
-                  placeholder="e.g. maya"
-                />
-                <p className="text-xs text-muted">
-                  3–32 characters: letters, numbers, underscore, or hyphen.
-                </p>
-              </div>
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="t-name">Name</Label>
+                  <Input id="t-name" value={name} onChange={(e) => setName(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="t-email">Email</Label>
+                  <Input
+                    id="t-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+              </>
             )}
             {error && <p className="text-sm text-dark-red">{error}</p>}
             <Button className="w-full" onClick={invite} disabled={!inviteValid}>
-              {inviteMode === "local" ? "Create account" : "Send invite"}
+              {inviteMode === "link" ? "Create link" : "Add teacher"}
             </Button>
           </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={Boolean(credentials)}
-        onOpenChange={(next) => {
-          if (!next) {
-            setCredentials(null);
-            setCopied(false);
-          }
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{credentials?.title ?? "Credentials"}</DialogTitle>
-            <DialogDescription>
-              Copy these now. The password will not be shown again.
-            </DialogDescription>
-          </DialogHeader>
-          {credentials ? (
-            <div className="space-y-3">
-              <p className="text-sm text-muted">{credentials.name}</p>
-              <div className="space-y-2 rounded-lg border border-red-100 bg-stone-50 p-3 font-mono text-sm">
-                <p>
-                  <span className="text-muted">Username:</span> {credentials.username}
-                </p>
-                <p>
-                  <span className="text-muted">Password:</span> {credentials.password}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="flex-1"
-                  onClick={copyCredentials}
-                >
-                  {copied ? "Copied" : "Copy"}
-                </Button>
-                <Button
-                  type="button"
-                  className="flex-1"
-                  onClick={() => {
-                    setCredentials(null);
-                    setCopied(false);
-                  }}
-                >
-                  Done
-                </Button>
-              </div>
-            </div>
-          ) : null}
         </DialogContent>
       </Dialog>
 

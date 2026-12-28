@@ -4,36 +4,38 @@ import {
   getRefreshToken,
   setTokens,
 } from "@/lib/auth";
-import type { TokenResponse } from "@/lib/types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-let refreshPromise: Promise<boolean> | null = null;
+/** "denied" means the server said no; "unreachable" says nothing about the login. */
+type RefreshResult = "ok" | "denied" | "unreachable";
 
-async function tryRefresh(): Promise<boolean> {
+let refreshPromise: Promise<RefreshResult> | null = null;
+
+async function requestNewToken(): Promise<RefreshResult> {
   const refresh = getRefreshToken();
-  if (!refresh) return false;
-
-  if (!refreshPromise) {
-    refreshPromise = (async () => {
-      try {
-        const res = await fetch(`${API_URL}/api/v1/auth/refresh`, {
+  try {
+    const res = refresh
+      ? await fetch(`${API_URL}/api/v1/auth/refresh`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ refresh_token: refresh }),
-        });
-        if (!res.ok) return false;
-        const data: TokenResponse = await res.json();
-        setTokens(data.access_token, data.refresh_token);
-        return true;
-      } catch {
-        return false;
-      } finally {
-        refreshPromise = null;
-      }
-    })();
+        })
+      : await fetch("/api/v1/auth/session/refresh", { method: "POST" });
+    if (res.status === 401) return "denied";
+    if (!res.ok) return "unreachable";
+    const data: { access_token: string; refresh_token?: string } = await res.json();
+    setTokens(data.access_token, data.refresh_token ?? null);
+    return "ok";
+  } catch {
+    return "unreachable";
   }
+}
 
+export async function refreshLogin(): Promise<RefreshResult> {
+  refreshPromise ??= requestNewToken().finally(() => {
+    refreshPromise = null;
+  });
   return refreshPromise;
 }
 
@@ -64,10 +66,14 @@ export async function api<T>(
   const res = await fetch(`${API_URL}${path}`, { ...options, headers });
 
   if (res.status === 401 && !retried) {
-    const refreshed = await tryRefresh();
-    if (refreshed) return api<T>(path, options, true);
+    const refreshed = await refreshLogin();
+    if (refreshed === "ok") return api<T>(path, options, true);
+    if (refreshed === "unreachable") {
+      throw new ApiRequestError("Can't connect. Check your internet and try again.", 0);
+    }
     clearTokens();
-    if (typeof window !== "undefined") {
+    // Someone opening a new sign-in link must not be sent away from it.
+    if (typeof window !== "undefined" && window.location.pathname !== "/join") {
       window.location.href = "/login";
     }
     throw new ApiRequestError("Session expired", 401);

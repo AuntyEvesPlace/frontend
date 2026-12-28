@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LogOut, Menu, X } from "lucide-react";
+import { LogOut, Menu, Smartphone, X } from "lucide-react";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { LoginLinkDialog } from "@/components/auth/login-link-dialog";
 import { useAuth } from "@/components/providers/auth-provider";
 import { Logo } from "@/components/layout/logo";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ export function Navbar() {
   const pathname = usePathname();
   const { user, isAdmin, logout } = useAuth();
   const [open, setOpen] = useState(false);
+  const [addingPhone, setAddingPhone] = useState(false);
 
   if (!user) return null;
 
@@ -58,6 +60,16 @@ export function Navbar() {
               variant="ghost"
               size="sm"
               className="ml-1 text-white/90 hover:bg-white/10 hover:text-white"
+              onClick={() => setAddingPhone(true)}
+              aria-label="Add another phone"
+              title="Add another phone"
+            >
+              <Smartphone className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className=" text-white/90 hover:bg-white/10 hover:text-white"
               onClick={() => logout()}
             >
               <LogOut className="h-4 w-4" />
@@ -100,6 +112,17 @@ export function Navbar() {
               ))}
               <button
                 type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setAddingPhone(true);
+                }}
+                className="flex items-center gap-2 rounded-lg px-3 py-3 text-left text-sm font-medium text-white/85"
+              >
+                <Smartphone className="h-4 w-4" />
+                Add another phone
+              </button>
+              <button
+                type="button"
                 onClick={() => logout()}
                 className="flex items-center gap-2 rounded-lg px-3 py-3 text-left text-sm font-medium text-white/85"
               >
@@ -110,6 +133,15 @@ export function Navbar() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {addingPhone ? (
+        <LoginLinkDialog
+          path="/api/v1/auth/device-link"
+          title="Add another phone"
+          description="Use this to sign in on your new phone. This phone stays signed in."
+          onClose={() => setAddingPhone(false)}
+        />
+      ) : null}
     </header>
   );
 }

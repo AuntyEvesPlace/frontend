@@ -7,7 +7,7 @@ Next.js dashboard for daycare attendance.
 - Next.js 15 (App Router) + TypeScript
 - Tailwind CSS + shadcn-style components
 - Lucide icons · Framer Motion
-- JWT auth via backend local login or Google / Microsoft / Yahoo OAuth
+- Sign-in links (no passwords), plus Google / Microsoft / Yahoo OAuth
 
 ## Local setup
 
@@ -37,18 +37,19 @@ CORS_ORIGINS=http://localhost:3000
 
 OAuth callback redirects to `/auth/callback` with tokens, which are stored in `localStorage` and immediately stripped from the URL.
 
-Username/password login posts to `POST /api/v1/auth/login` and stores the same JWT pair.
+Sign-in links open `/join#<token>`. The session is an HttpOnly cookie on this site's own address, so `next.config.ts` forwards `/api/v1/auth/*` to the API. Any host must support that rewrite. A saved sign-in belongs to one address, so changing the domain signs everyone out.
 
 ## Pages
 
 | Route | Access |
 |-------|--------|
-| `/login` | Public — username/password form, then OAuth buttons |
+| `/join` | Public — opens a sign-in link; new teachers type their name |
+| `/login` | Public — how to get a link, then OAuth buttons |
 | `/auth/callback` | OAuth return |
 | `/attendance` | All staff — mark today; packed lunch here is one day only |
 | `/calendar` | All staff — teachers read-only; admins edit holidays and weekly lunch rules |
 | `/students` | Admin |
-| `/teachers` | Admin — invite by email (OAuth) or username (generated password once); reset local passwords |
+| `/teachers` | Admin — invite by link or email; generate new links; sign out phones |
 | `/logs` | Admin |
 
 `/lunch-rules` redirects to `/calendar`.
