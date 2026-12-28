@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Filter, Search, X } from "lucide-react";
+import { CalendarDays, X } from "lucide-react";
 import { StudentCard } from "@/components/attendance/student-card";
 import {
   AttendanceSummary,
@@ -9,24 +9,19 @@ import {
 } from "@/components/attendance/attendance-summary";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
-import { ClassLabel } from "@/components/ui/class-label";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { ALL_CLASSES, StudentFinder } from "@/components/ui/student-finder";
 import { useAttendancePoll } from "@/hooks/use-attendance-poll";
+import { useListTop } from "@/hooks/use-list-top";
 import { api } from "@/lib/api";
 import { attendanceDayChanged, mergeAttendance } from "@/lib/attendance-merge";
 import { countAttendance, countByClass } from "@/lib/attendance-counts";
 import { classColor } from "@/lib/class-colors";
 import { sortByClassOrder, useClasses } from "@/lib/classes";
+import { matchesName } from "@/lib/search";
 import type { AttendanceDay, AttendanceStatus, AttendanceStudent } from "@/lib/types";
 import { addDaysIso, cn, formatDate, todayIso } from "@/lib/utils";
 
@@ -49,12 +44,14 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
   const [data, setData] = useState<AttendanceDay | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [classFilter, setClassFilter] = useState("all");
+  const [classFilter, setClassFilter] = useState(ALL_CLASSES);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const pendingIdRef = useRef(pendingId);
   pendingIdRef.current = pendingId;
+  const { finderRef, listRef } = useListTop(search, classFilter);
+  const searching = search.trim().length > 0;
 
   const today = todayIso();
   const maxTeacherDate = addDaysIso(today, TEACHER_FLAG_AHEAD_DAYS);
@@ -86,11 +83,8 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
     load(date);
   }, [date, load]);
 
-  const filtered = useMemo(() => {
-    if (!data) return [];
-    return data.students.filter((s) => {
-      const matchesSearch = s.name.toLowerCase().includes(search.toLowerCase());
-      const matchesClass = classFilter === "all" || s.class_name === classFilter;
+  const { filtered, matchesElsewhere } = useMemo(() => {
+    const matches = (data?.students ?? []).filter((s) => {
       const matchesCategory =
         categoryFilter === null
           ? true
@@ -99,8 +93,13 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
             : categoryFilter === "absent_to_school"
               ? s.absent_to_school
               : s.status === categoryFilter;
-      return matchesSearch && matchesClass && matchesCategory;
+      return matchesCategory && matchesName(s.name, search);
     });
+    const inClass =
+      classFilter === ALL_CLASSES
+        ? matches
+        : matches.filter((s) => s.class_name === classFilter);
+    return { filtered: inClass, matchesElsewhere: matches.length - inClass.length };
   }, [data, search, classFilter, categoryFilter]);
 
   const grouped = useMemo(() => {
@@ -127,17 +126,17 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
   );
 
   const hasFilters =
-    search.length > 0 || classFilter !== "all" || categoryFilter !== null;
+    search.length > 0 || classFilter !== ALL_CLASSES || categoryFilter !== null;
   const filteredTotal = data?.students.length ?? 0;
 
   const clearFilters = () => {
     setSearch("");
-    setClassFilter("all");
+    setClassFilter(ALL_CLASSES);
     setCategoryFilter(null);
   };
 
   const emptyDescription = (() => {
-    const suffix = search || classFilter !== "all" ? " for the current search/class." : ".";
+    const suffix = search || classFilter !== ALL_CLASSES ? " for the current search/class." : ".";
     if (categoryFilter === "packed_lunch") {
       return "No children need packed lunch" + suffix;
     }
@@ -271,72 +270,56 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
         }
       />
 
-      {!loading && data && data.students.length > 0 ? (
-        <AttendanceSummary
-          totals={totals}
-          byClass={byClass}
-          isHoliday={isHoliday}
-          categoryFilter={categoryFilter}
-          onCategoryFilterChange={setCategoryFilter}
-        />
-      ) : null}
+      <StudentFinder
+        ref={finderRef}
+        search={search}
+        onSearchChange={setSearch}
+        classFilter={classFilter}
+        onClassFilterChange={setClassFilter}
+        classes={classOptions}
+      />
 
-      <div className="space-y-3">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-          <Input
-            placeholder="Search by name…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="h-11 pl-9"
-            aria-label="Search students by name"
-          />
-        </div>
+      {/* Step aside while searching, so matches sit right under the search box. */}
+      {!searching ? (
+        <div className="space-y-3">
+          {!loading && data && data.students.length > 0 ? (
+            <AttendanceSummary
+              totals={totals}
+              byClass={byClass}
+              isHoliday={isHoliday}
+              categoryFilter={categoryFilter}
+              onCategoryFilterChange={setCategoryFilter}
+            />
+          ) : null}
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="relative min-w-0">
-            <Filter className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-muted" />
-            <Select value={classFilter} onValueChange={setClassFilter}>
-              <SelectTrigger className="h-11 pl-9">
-                <SelectValue placeholder="All classes" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All classes</SelectItem>
-                {classOptions.map((c) => (
-                  <SelectItem key={c} value={c}>
-                    <ClassLabel name={c} />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="relative min-w-0">
-            <CalendarDays className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-            <div className="flex gap-2">
+          <div className="flex gap-2">
+            <div className="relative min-w-0 flex-1">
+              <CalendarDays className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
               <Input
                 type="date"
                 value={date}
                 min={isAdmin ? undefined : today}
                 max={isAdmin ? undefined : maxTeacherDate}
                 onChange={(e) => onDateChange(e.target.value)}
-                className="h-11 min-w-0 flex-1 pl-9"
+                className="h-11 pl-9"
                 aria-label="Attendance date"
               />
-              {!isToday ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="h-11 shrink-0 px-3"
-                  onClick={() => setDate(today)}
-                >
-                  Today
-                </Button>
-              ) : null}
             </div>
+            {!isToday ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="h-11 shrink-0 px-3"
+                onClick={() => setDate(today)}
+              >
+                Today
+              </Button>
+            ) : null}
           </div>
         </div>
+      ) : null}
 
+      <div ref={listRef} className="space-y-4">
         {hasFilters ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-sm text-muted">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -369,83 +352,89 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
             </Button>
           </div>
         ) : null}
-      </div>
 
-      {error ? <ErrorBanner message={error} /> : null}
+        {error ? <ErrorBanner message={error} /> : null}
 
-      {loading ? (
-        <ListSkeleton count={4} itemClassName="h-36" />
-      ) : !data || data.students.length === 0 ? (
-        <EmptyState
-          title="No students yet"
-          description="Add children in the Students page before marking attendance."
-        />
-      ) : grouped.length === 0 ? (
-        <EmptyState
-          title="No matches"
-          description={emptyDescription}
-          action={
-            <Button variant="secondary" size="sm" onClick={clearFilters}>
-              Clear filters
-            </Button>
-          }
-        />
-      ) : (
-        <div className="space-y-7">
-          {grouped.map(([className, students]) => {
-            const classCounts = countsByClass.get(className);
-            return (
-              <section key={className}>
-                <div
-                  className={cn(
-                    "mb-3 space-y-0.5 rounded-lg px-4 py-2.5 text-white",
-                    classColor(className).bg,
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-base font-semibold sm:text-lg">{className}</h2>
-                    <span className="shrink-0 text-sm">
-                      {students.length} {students.length === 1 ? "child" : "children"}
-                    </span>
+        {loading ? (
+          <ListSkeleton count={4} itemClassName="h-36" />
+        ) : !data || data.students.length === 0 ? (
+          <EmptyState
+            title="No students yet"
+            description="Add children in the Students page before marking attendance."
+          />
+        ) : grouped.length === 0 ? (
+          <EmptyState
+            title="No matches"
+            description={emptyDescription}
+            action={
+              matchesElsewhere > 0 ? (
+                <Button variant="secondary" onClick={() => setClassFilter(ALL_CLASSES)}>
+                  Show {matchesElsewhere} in other classes
+                </Button>
+              ) : (
+                <Button variant="secondary" size="sm" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              )
+            }
+          />
+        ) : (
+          <div className="space-y-7">
+            {grouped.map(([className, students]) => {
+              const classCounts = countsByClass.get(className);
+              return (
+                <section key={className}>
+                  <div
+                    className={cn(
+                      "mb-3 space-y-0.5 rounded-lg px-4 py-2.5 text-white",
+                      classColor(className).bg,
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-base font-semibold sm:text-lg">{className}</h2>
+                      <span className="shrink-0 text-sm">
+                        {students.length} {students.length === 1 ? "child" : "children"}
+                      </span>
+                    </div>
+                    {classCounts && !categoryFilter ? (
+                      isHoliday ? (
+                        <p className="text-sm tabular-nums">
+                          <span className="font-semibold">{classCounts.present}</span> present
+                          {" · "}
+                          <span className="font-semibold">{classCounts.am}</span> before 12
+                          {" · "}
+                          <span className="font-semibold">{classCounts.pm}</span> after 12
+                        </p>
+                      ) : classCounts.packedLunch > 0 || classCounts.absentToSchool > 0 ? (
+                        <p className="text-sm tabular-nums">
+                          <span className="font-semibold">{classCounts.packedLunch}</span> packed
+                          lunch
+                          {" · "}
+                          <span className="font-semibold">{classCounts.absentToSchool}</span> no
+                          lunch
+                        </p>
+                      ) : null
+                    ) : null}
                   </div>
-                  {classCounts && !categoryFilter ? (
-                    isHoliday ? (
-                      <p className="text-sm tabular-nums">
-                        <span className="font-semibold">{classCounts.present}</span> present
-                        {" · "}
-                        <span className="font-semibold">{classCounts.am}</span> before 12
-                        {" · "}
-                        <span className="font-semibold">{classCounts.pm}</span> after 12
-                      </p>
-                    ) : classCounts.packedLunch > 0 || classCounts.absentToSchool > 0 ? (
-                      <p className="text-sm tabular-nums">
-                        <span className="font-semibold">{classCounts.packedLunch}</span> packed
-                        lunch
-                        {" · "}
-                        <span className="font-semibold">{classCounts.absentToSchool}</span> no
-                        lunch
-                      </p>
-                    ) : null
-                  ) : null}
-                </div>
-                <div className="grid gap-3">
-                  {students.map((student) => (
-                    <StudentCard
-                      key={student.student_id}
-                      student={student}
-                      onStatusChange={setStatus}
-                      onFlagChange={setFlag}
-                      showAttendance={showAttendance}
-                      attendanceEditable={attendanceEditable}
-                      pending={pendingId === student.student_id}
-                    />
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
+                  <div className="grid gap-3">
+                    {students.map((student) => (
+                      <StudentCard
+                        key={student.student_id}
+                        student={student}
+                        onStatusChange={setStatus}
+                        onFlagChange={setFlag}
+                        showAttendance={showAttendance}
+                        attendanceEditable={attendanceEditable}
+                        pending={pendingId === student.student_id}
+                      />
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

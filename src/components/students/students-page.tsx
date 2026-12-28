@@ -18,8 +18,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
+import { ALL_CLASSES, StudentFinder } from "@/components/ui/student-finder";
+import { useListTop } from "@/hooks/use-list-top";
 import { api } from "@/lib/api";
 import { useClasses } from "@/lib/classes";
+import { matchesName } from "@/lib/search";
 import type { Student } from "@/lib/types";
 
 const GRADUATED = "Graduated";
@@ -29,6 +32,9 @@ export function StudentsPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [showGraduated, setShowGraduated] = useState(false);
+  const [search, setSearch] = useState("");
+  const [classFilter, setClassFilter] = useState(ALL_CLASSES);
+  const { finderRef, listRef } = useListTop(search, classFilter);
   const [open, setOpen] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Student | null>(null);
@@ -101,7 +107,12 @@ export function StudentsPage() {
 
   const graduates = students.filter((s) => s.class_name === GRADUATED);
   const current = students.filter((s) => s.class_name !== GRADUATED);
-  const visible = showGraduated ? graduates : current;
+  const roster = showGraduated ? graduates : current;
+  const visible = roster.filter(
+    (s) =>
+      matchesName(s.name, search) &&
+      (showGraduated || classFilter === ALL_CLASSES || s.class_name === classFilter),
+  );
 
   return (
     <div className="space-y-6">
@@ -137,9 +148,20 @@ export function StudentsPage() {
         </div>
       )}
 
+      {!loading && roster.length > 0 ? (
+        <StudentFinder
+          ref={finderRef}
+          search={search}
+          onSearchChange={setSearch}
+          classFilter={classFilter}
+          onClassFilterChange={setClassFilter}
+          classes={showGraduated ? [] : classes}
+        />
+      ) : null}
+
       {loading ? (
         <ListSkeleton count={3} />
-      ) : visible.length === 0 ? (
+      ) : roster.length === 0 ? (
         <EmptyState
           title="No students yet"
           description="Add your first child to start tracking attendance."
@@ -150,8 +172,25 @@ export function StudentsPage() {
             </Button>
           }
         />
+      ) : visible.length === 0 ? (
+        <EmptyState
+          title="No matches"
+          description="Try a different name or class."
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setSearch("");
+                setClassFilter(ALL_CLASSES);
+              }}
+            >
+              Clear filters
+            </Button>
+          }
+        />
       ) : (
-        <div className="space-y-2">
+        <div ref={listRef} className="space-y-2">
           {visible.map((student) => (
             <Card key={student.id}>
               <CardContent className="flex items-center justify-between gap-3 py-3.5">

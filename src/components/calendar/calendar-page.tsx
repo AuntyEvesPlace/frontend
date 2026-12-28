@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import type { PackedLunchRecurrence, Student } from "@/lib/types";
+import { matchesName } from "@/lib/search";
 import { cn, formatShortDate } from "@/lib/utils";
 import { useAuth } from "@/components/providers/auth-provider";
 
@@ -180,9 +181,9 @@ export function CalendarPage() {
   }, [students, rules, addWeekday]);
 
   const filteredStudents = useMemo(() => {
-    const query = addStudentQuery.trim().toLowerCase();
+    const query = addStudentQuery.trim();
     if (!query) return eligibleStudents;
-    return eligibleStudents.filter((s) => s.name.toLowerCase().includes(query));
+    return eligibleStudents.filter((s) => matchesName(s.name, query));
   }, [eligibleStudents, addStudentQuery]);
 
   useEffect(() => {
