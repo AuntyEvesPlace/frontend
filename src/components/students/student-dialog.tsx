@@ -187,7 +187,7 @@ export function StudentDialog({
                           aria-pressed={nextYear === option.value}
                           onClick={() => setNextYear(option.value)}
                           className={cn(
-                            "h-9 rounded-md px-3 text-sm font-semibold transition-colors",
+                            "h-9 whitespace-nowrap rounded-md px-1.5 text-[13px] font-semibold transition-colors min-[360px]:px-3 min-[360px]:text-sm",
                             nextYear === option.value
                               ? "bg-white text-maroon shadow-sm"
                               : "text-stone-600",
