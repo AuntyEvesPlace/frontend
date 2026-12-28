@@ -26,7 +26,7 @@ export function UnsavedBar({
       <div className="h-24" aria-hidden />
       <div
         role="alert"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-red-200 bg-absent px-4 pt-3 pb-safe"
+        className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-red-200 bg-absent px-4 py-3 md:bottom-0"
       >
         <div className="mx-auto flex max-w-4xl items-center gap-2">
           <p className="line-clamp-3 min-w-0 flex-1 text-sm text-dark-red">

@@ -8,16 +8,9 @@ import { motion, AnimatePresence } from "framer-motion";
 import { LoginLinkDialog } from "@/components/auth/login-link-dialog";
 import { useAuth } from "@/components/providers/auth-provider";
 import { Logo } from "@/components/layout/logo";
+import { navLinks } from "@/components/layout/nav-links";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-
-const navItems: { href: string; label: string; adminOnly?: boolean }[] = [
-  { href: "/attendance", label: "Attendance" },
-  { href: "/calendar", label: "Calendar" },
-  { href: "/students", label: "Students", adminOnly: true },
-  { href: "/teachers", label: "Teachers", adminOnly: true },
-  { href: "/logs", label: "Logs", adminOnly: true },
-];
 
 export function Navbar() {
   const pathname = usePathname();
@@ -27,7 +20,7 @@ export function Navbar() {
 
   if (!user) return null;
 
-  const links = navItems.filter((item) => !item.adminOnly || isAdmin);
+  const links = navLinks(isAdmin);
 
   return (
     <header className="sticky top-0 z-40 border-b border-dark-red/80 bg-maroon text-white">
@@ -97,19 +90,6 @@ export function Navbar() {
             className="overflow-hidden border-t border-white/10 md:hidden"
           >
             <div className="flex flex-col gap-0.5 px-4 py-3 pb-safe">
-              {links.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setOpen(false)}
-                  className={cn(
-                    "rounded-lg px-3 py-3 text-sm font-medium",
-                    pathname === item.href ? "bg-white/20 text-white" : "text-white/85",
-                  )}
-                >
-                  {item.label}
-                </Link>
-              ))}
               <button
                 type="button"
                 onClick={() => {
