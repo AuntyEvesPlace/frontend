@@ -324,10 +324,13 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
             {grouped.map(([className, students]) => {
               const classCounts = countsByClass.get(className);
               return (
-                <section key={className}>
+                <section
+                  key={className}
+                  className="overflow-hidden rounded-xl border border-border bg-white"
+                >
                   <div
                     className={cn(
-                      "mb-3 space-y-0.5 rounded-lg px-4 py-2.5 text-white",
+                      "space-y-0.5 px-4 py-2.5 text-white",
                       classColor(className).bg,
                     )}
                   >
@@ -357,7 +360,7 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
                       ) : null
                     ) : null}
                   </div>
-                  <div className="grid gap-3">
+                  <div className="divide-y divide-border">
                     {students.map((student) => {
                       const key = saveKey(date, student.student_id);
                       return (

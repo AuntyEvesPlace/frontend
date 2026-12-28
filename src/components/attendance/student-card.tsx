@@ -5,13 +5,10 @@ import type { AttendanceChange, AttendanceStatus, AttendanceStudent } from "@/li
 import { statusAriaLabel } from "@/lib/attendance-status";
 import { cn, formatDayMonth, formatTime, isoDay, todayIso } from "@/lib/utils";
 
-const CARD_SHELL =
-  "rounded-xl border px-4 py-4 transition-colors duration-200";
-
 const ACTION_BTN =
-  "flex min-h-11 flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-center text-sm font-semibold leading-tight transition-colors active:scale-[0.98] disabled:cursor-not-allowed";
+  "flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-center text-sm font-semibold leading-tight transition-colors active:scale-[0.98] disabled:cursor-not-allowed";
 
-const ACTION_BTN_IDLE = "border-border bg-stone-50 text-stone-700 hover:bg-white";
+const ACTION_BTN_IDLE = "border-border bg-white text-stone-700 hover:bg-stone-50";
 
 const SEGMENTS: {
   status: AttendanceStatus;
@@ -33,29 +30,6 @@ const SEGMENTS: {
     label: "Present after 12",
   },
 ];
-
-function cardAccent(student: AttendanceStudent, isHoliday: boolean): string {
-  if (!isHoliday) {
-    if (student.absent_to_school) {
-      return "border-stone-300 bg-stone-50 shadow-[inset_4px_0_0_0_#78716c]";
-    }
-    if (student.needs_packed_lunch) {
-      return "border-red-100 bg-white shadow-[inset_4px_0_0_0_var(--color-maroon)]";
-    }
-    return "border-red-100 bg-white";
-  }
-
-  if (student.status === "present_am") {
-    return "border-red-100 bg-white shadow-[inset_4px_0_0_0_var(--color-maroon)]";
-  }
-  if (student.status === "present_pm") {
-    return "border-red-100 bg-white shadow-[inset_4px_0_0_0_var(--color-present-pm)]";
-  }
-  if (student.status_checked) {
-    return "border-stone-300 bg-stone-50 shadow-[inset_4px_0_0_0_#78716c]";
-  }
-  return "border-red-100 bg-white";
-}
 
 function selectedButtonClass(
   kind: "absent" | "maroon" | "stone" | "pm",
@@ -118,9 +92,7 @@ export function StudentCard({
   const canMarkAttendance = showAttendance && attendanceEditable && !saving;
 
   return (
-    <div
-      className={cn(CARD_SHELL, cardAccent(student, showAttendance), saving && "opacity-70")}
-    >
+    <div className={cn("px-4 py-3.5 transition-opacity", saving && "opacity-70")}>
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p
@@ -195,7 +167,7 @@ export function StudentCard({
                 "ring-2 ring-maroon/30 ring-offset-1",
             )}
           >
-            <Utensils className="h-5 w-5 shrink-0" aria-hidden />
+            <Utensils className="h-4 w-4 shrink-0" aria-hidden />
             <span className="flex items-center gap-1 whitespace-nowrap">
               Lunch
               {student.packed_lunch_recurring ? (
@@ -214,7 +186,7 @@ export function StudentCard({
               selectedButtonClass("stone", noLunch),
             )}
           >
-            <School className="h-5 w-5 shrink-0" aria-hidden />
+            <School className="h-4 w-4 shrink-0" aria-hidden />
             <span className="whitespace-nowrap">No lunch</span>
           </button>
         </div>
@@ -250,7 +222,7 @@ export function StudentCard({
                     !canMarkAttendance && "opacity-50 hover:bg-stone-50",
                   )}
                 >
-                  <Icon className="h-5 w-5 shrink-0" aria-hidden />
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden />
                   <span className="whitespace-nowrap">{shortLabel}</span>
                 </button>
               );
