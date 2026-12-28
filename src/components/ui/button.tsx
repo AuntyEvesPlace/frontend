@@ -8,11 +8,12 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-dark-red",
+        default: "bg-maroon text-white hover:bg-dark-red",
         secondary:
           "border border-border bg-white text-foreground hover:bg-stone-50",
         ghost: "text-foreground hover:bg-stone-100",
-        destructive: "bg-maroon text-white hover:bg-dark-red",
+        // Bright red is only for removing things and for errors.
+        destructive: "bg-primary text-primary-foreground hover:bg-dark-red",
       },
       size: {
         default: "h-10 px-4 py-2",

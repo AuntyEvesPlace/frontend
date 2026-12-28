@@ -1,22 +1,33 @@
-import type { AttendanceDay, AttendanceStudent } from "@/lib/types";
+import type { AttendanceChange, AttendanceDay, AttendanceStudent } from "@/lib/types";
 
+/** Take the server's version, except for children who are still being saved. */
 export function mergeAttendance(
   current: AttendanceDay,
   remote: AttendanceDay,
-  pendingStudentId: string | null,
+  isSaving: (studentId: string) => boolean,
 ): AttendanceDay {
-  const pendingStudent = pendingStudentId
-    ? current.students.find((s) => s.student_id === pendingStudentId)
-    : null;
-
-  const students = remote.students.map((remoteStudent) => {
-    if (pendingStudent && remoteStudent.student_id === pendingStudentId) {
-      return pendingStudent;
-    }
-    return remoteStudent;
-  });
-
+  const currentById = new Map(current.students.map((s) => [s.student_id, s]));
+  const students = remote.students.map((student) =>
+    isSaving(student.student_id)
+      ? (currentById.get(student.student_id) ?? student)
+      : student,
+  );
   return { ...remote, students };
+}
+
+/** How the child should look while the change is being saved. */
+export function applyChange(
+  student: AttendanceStudent,
+  { clear_status, ...change }: AttendanceChange,
+): AttendanceStudent {
+  const next = { ...student, ...change };
+  if (change.absent_to_school) next.needs_packed_lunch = false;
+  if (change.status) next.status_checked = true;
+  if (change.absent_to_school || clear_status) {
+    next.status = "absent";
+    next.status_checked = false;
+  }
+  return next;
 }
 
 export function attendanceStudentChanged(
@@ -25,6 +36,7 @@ export function attendanceStudentChanged(
 ): boolean {
   return (
     a.status !== b.status ||
+    a.status_checked !== b.status_checked ||
     a.needs_packed_lunch !== b.needs_packed_lunch ||
     a.packed_lunch_recurring !== b.packed_lunch_recurring ||
     a.absent_to_school !== b.absent_to_school ||

@@ -60,11 +60,21 @@ export interface AttendanceStudent {
   name: string;
   class_name: string;
   status: AttendanceStatus;
+  /** False until someone marks arrival. "absent" then only means "not checked yet". */
+  status_checked: boolean;
   needs_packed_lunch: boolean;
   packed_lunch_recurring?: boolean;
   absent_to_school: boolean;
   marked_by: MarkedBy | null;
   marked_at: string | null;
+}
+
+/** What one tap changes. The backend works out the rest. */
+export interface AttendanceChange {
+  status?: AttendanceStatus;
+  clear_status?: true;
+  needs_packed_lunch?: boolean;
+  absent_to_school?: boolean;
 }
 
 export interface AttendanceDay {

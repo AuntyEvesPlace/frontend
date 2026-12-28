@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, X } from "lucide-react";
 import { StudentCard } from "@/components/attendance/student-card";
+import { UnsavedBar } from "@/components/attendance/unsaved-bar";
 import {
   AttendanceSummary,
   type CategoryFilter,
@@ -10,20 +11,22 @@ import {
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ErrorBanner } from "@/components/ui/error-banner";
 import { Input } from "@/components/ui/input";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
+import { LoadError } from "@/components/ui/load-error";
 import { ALL_CLASSES, StudentFinder } from "@/components/ui/student-finder";
 import { useAttendancePoll } from "@/hooks/use-attendance-poll";
+import { saveKey, useAttendanceSaves } from "@/hooks/use-attendance-saves";
 import { useListTop } from "@/hooks/use-list-top";
-import { api } from "@/lib/api";
+import { useToday } from "@/hooks/use-today";
+import { api, errorReason } from "@/lib/api";
 import { attendanceDayChanged, mergeAttendance } from "@/lib/attendance-merge";
 import { countAttendance, countByClass } from "@/lib/attendance-counts";
 import { classColor } from "@/lib/class-colors";
 import { sortByClassOrder, useClasses } from "@/lib/classes";
 import { matchesName } from "@/lib/search";
-import type { AttendanceDay, AttendanceStatus, AttendanceStudent } from "@/lib/types";
-import { addDaysIso, cn, formatDate, todayIso } from "@/lib/utils";
+import type { AttendanceDay, AttendanceStudent } from "@/lib/types";
+import { addDaysIso, cn, formatDate } from "@/lib/utils";
 
 const TEACHER_FLAG_AHEAD_DAYS = 30;
 
@@ -40,25 +43,31 @@ interface AttendanceBoardProps {
 
 export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
   const { classes: classOptions } = useClasses();
-  const [date, setDate] = useState(todayIso());
+  const today = useToday();
+  const [date, setDate] = useState(today);
   const [data, setData] = useState<AttendanceDay | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState(ALL_CLASSES);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>(null);
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const pendingIdRef = useRef(pendingId);
-  pendingIdRef.current = pendingId;
+  const [loadError, setLoadError] = useState("");
+  const { saving, failed, save, dismissFailed, isSaving, savesRef } = useAttendanceSaves(setData);
   const { finderRef, listRef } = useListTop(search, classFilter);
   const searching = search.trim().length > 0;
 
-  const today = todayIso();
   const maxTeacherDate = addDaysIso(today, TEACHER_FLAG_AHEAD_DAYS);
   const isToday = date === today;
   const isHoliday = Boolean(data?.is_holiday);
   const attendanceEditable = isHoliday && (isAdmin || isToday);
   const showAttendance = isHoliday;
+
+  // A phone left open overnight moves on from yesterday by itself.
+  const lastToday = useRef(today);
+  useEffect(() => {
+    const previous = lastToday.current;
+    lastToday.current = today;
+    setDate((current) => (current === previous ? today : current));
+  }, [today]);
 
   // Reset the category filter on any mode change so a school-day filter
   // never carries into holiday mode (or vice versa).
@@ -66,16 +75,21 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
     setCategoryFilter(null);
   }, [isHoliday]);
 
+  const latestLoad = useRef(0);
   const load = useCallback(async (targetDate: string) => {
+    const thisLoad = ++latestLoad.current;
     setLoading(true);
-    setError("");
+    setLoadError("");
     try {
       const res = await api<AttendanceDay>(`/api/v1/attendance?date=${targetDate}`);
-      setData(res);
+      if (thisLoad === latestLoad.current) setData(res);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load attendance");
+      if (thisLoad !== latestLoad.current) return;
+      // Never leave another day's children under this date.
+      setData(null);
+      setLoadError(errorReason(e));
     } finally {
-      setLoading(false);
+      if (thisLoad === latestLoad.current) setLoading(false);
     }
   }, []);
 
@@ -152,96 +166,23 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
     return "Try a different name or class filter.";
   })();
 
-  const handleRemoteSync = useCallback((remote: AttendanceDay) => {
-    setData((prev) => {
-      if (!prev) return remote;
-      if (!attendanceDayChanged(prev, remote)) return prev;
-      return mergeAttendance(prev, remote, pendingIdRef.current);
-    });
-  }, []);
-
-  useAttendancePoll(date, isToday && !loading, handleRemoteSync);
-
-  const applyStudentUpdate = (studentId: string, updated: AttendanceStudent) => {
-    setData((prev) =>
-      prev
-        ? {
-            ...prev,
-            students: prev.students.map((s) =>
-              s.student_id === studentId ? updated : s,
-            ),
-          }
-        : prev,
-    );
-  };
-
-  const setStatus = async (studentId: string, next: AttendanceStatus) => {
-    if (!data || pendingId || !attendanceEditable || !showAttendance) return;
-    const student = data.students.find((s) => s.student_id === studentId);
-    if (!student || student.status === next || student.absent_to_school) return;
-
-    setPendingId(studentId);
-    setError("");
-
-    const snapshot = student;
-    setData({
-      ...data,
-      students: data.students.map((s) =>
-        s.student_id === studentId ? { ...s, status: next } : s,
-      ),
-    });
-
-    try {
-      const updated = await api<AttendanceStudent>(`/api/v1/attendance/${studentId}`, {
-        method: "PUT",
-        body: JSON.stringify({ date, status: next }),
+  const handleRemoteSync = useCallback(
+    (remote: AttendanceDay) => {
+      setData((prev) => {
+        // The answer may be for a day that is no longer on screen.
+        if (!prev || prev.date !== remote.date) return prev;
+        if (!attendanceDayChanged(prev, remote)) return prev;
+        return mergeAttendance(prev, remote, (id) => isSaving(remote.date, id));
       });
-      applyStudentUpdate(studentId, updated);
-    } catch (e) {
-      applyStudentUpdate(studentId, snapshot);
-      setError(e instanceof Error ? e.message : "Failed to update");
-    } finally {
-      setPendingId(null);
-    }
-  };
+    },
+    [isSaving],
+  );
 
-  const setFlag = async (
-    studentId: string,
-    flag: "needs_packed_lunch" | "absent_to_school",
-    value: boolean,
-  ) => {
-    if (!data || pendingId) return;
-    const student = data.students.find((s) => s.student_id === studentId);
-    if (!student) return;
+  useAttendancePoll(date, isToday && !loading && !loadError, handleRemoteSync, savesRef);
 
-    setPendingId(studentId);
-    setError("");
-
-    const snapshot = student;
-    const optimistic: AttendanceStudent = {
-      ...student,
-      [flag]: value,
-      ...(flag === "absent_to_school" && value
-        ? {
-            status: "absent" as const,
-            needs_packed_lunch: false,
-          }
-        : {}),
-    };
-    applyStudentUpdate(studentId, optimistic);
-
-    try {
-      const updated = await api<AttendanceStudent>(`/api/v1/attendance/${studentId}`, {
-        method: "PUT",
-        body: JSON.stringify({ date, [flag]: value }),
-      });
-      applyStudentUpdate(studentId, updated);
-    } catch (e) {
-      applyStudentUpdate(studentId, snapshot);
-      setError(e instanceof Error ? e.message : "Failed to update");
-    } finally {
-      setPendingId(null);
-    }
+  const retry = (key: string) => {
+    const entry = failed.get(key);
+    if (entry) save(entry);
   };
 
   const onDateChange = (value: string) => {
@@ -344,7 +285,7 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
               type="button"
               variant="ghost"
               size="sm"
-              className="h-8 gap-1 text-dark-red"
+              className="h-8 gap-1 text-maroon"
               onClick={clearFilters}
             >
               <X className="h-3.5 w-3.5" />
@@ -353,10 +294,10 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
           </div>
         ) : null}
 
-        {error ? <ErrorBanner message={error} /> : null}
-
         {loading ? (
           <ListSkeleton count={4} itemClassName="h-36" />
+        ) : loadError ? (
+          <LoadError what="attendance" reason={loadError} onRetry={() => load(date)} />
         ) : !data || data.students.length === 0 ? (
           <EmptyState
             title="No students yet"
@@ -383,10 +324,13 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
             {grouped.map(([className, students]) => {
               const classCounts = countsByClass.get(className);
               return (
-                <section key={className}>
+                <section
+                  key={className}
+                  className="overflow-hidden rounded-xl border border-border bg-white"
+                >
                   <div
                     className={cn(
-                      "mb-3 space-y-0.5 rounded-lg px-4 py-2.5 text-white",
+                      "space-y-0.5 px-4 py-2.5 text-white",
                       classColor(className).bg,
                     )}
                   >
@@ -416,18 +360,22 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
                       ) : null
                     ) : null}
                   </div>
-                  <div className="grid gap-3">
-                    {students.map((student) => (
-                      <StudentCard
-                        key={student.student_id}
-                        student={student}
-                        onStatusChange={setStatus}
-                        onFlagChange={setFlag}
-                        showAttendance={showAttendance}
-                        attendanceEditable={attendanceEditable}
-                        pending={pendingId === student.student_id}
-                      />
-                    ))}
+                  <div className="divide-y divide-border">
+                    {students.map((student) => {
+                      const key = saveKey(date, student.student_id);
+                      return (
+                        <StudentCard
+                          key={student.student_id}
+                          student={student}
+                          onChange={(change) => save({ date, student, change })}
+                          showAttendance={showAttendance}
+                          attendanceEditable={attendanceEditable}
+                          saving={saving.has(key)}
+                          failedReason={failed.get(key)?.reason}
+                          onRetry={() => retry(key)}
+                        />
+                      );
+                    })}
                   </div>
                 </section>
               );
@@ -435,6 +383,13 @@ export function AttendanceBoard({ isAdmin }: AttendanceBoardProps) {
           </div>
         )}
       </div>
+
+      <UnsavedBar
+        failed={[...failed.values()]}
+        today={today}
+        onRetry={() => [...failed.keys()].forEach(retry)}
+        onDismiss={dismissFailed}
+      />
     </div>
   );
 }

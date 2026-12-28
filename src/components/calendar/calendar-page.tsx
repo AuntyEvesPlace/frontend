@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, Utensils, X } from "lucide-react";
 import { HolidayControls } from "@/components/attendance/holiday-controls";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { ErrorBanner } from "@/components/ui/error-banner";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ListSkeleton } from "@/components/ui/list-skeleton";
+import { LoadError } from "@/components/ui/load-error";
 import {
   Select,
   SelectContent,
@@ -25,21 +26,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { api } from "@/lib/api";
+import { api, errorReason } from "@/lib/api";
 import type { PackedLunchRecurrence, Student } from "@/lib/types";
 import { matchesName } from "@/lib/search";
-import { cn, formatShortDate } from "@/lib/utils";
+import { cn, formatShortDate, WEEKDAY_LABELS } from "@/lib/utils";
 import { useAuth } from "@/components/providers/auth-provider";
-
-const WEEKDAY_LABELS = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-] as const;
 
 const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
@@ -84,8 +75,14 @@ export function CalendarPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [holidayDates, setHolidayDates] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [pendingId, setPendingId] = useState<string | null>(null);
+  /** The rule just stopped, so it can be brought back. */
+  const [stopped, setStopped] = useState<PackedLunchRecurrence | null>(null);
+
+  /** Shown beside the rules, because the top of the page may be out of view. */
+  const [panelError, setPanelError] = useState("");
 
   const [addOpen, setAddOpen] = useState(false);
   const [addStudentId, setAddStudentId] = useState("");
@@ -107,6 +104,7 @@ export function CalendarPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     setError("");
     try {
       const rulesPromise = api<PackedLunchRecurrence[]>(
@@ -128,7 +126,7 @@ export function CalendarPage() {
         await holidaysPromise;
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load calendar");
+      setLoadError(errorReason(e));
     } finally {
       setLoading(false);
     }
@@ -257,19 +255,43 @@ export function CalendarPage() {
     }
   };
 
-  const cancelRule = async (ruleId: string) => {
-    setPendingId(ruleId);
-    setError("");
+  const stopRule = async (rule: PackedLunchRecurrence) => {
+    setPendingId(rule.id);
+    setPanelError("");
     try {
-      await api(`/api/v1/packed-lunch-recurrences/${ruleId}`, {
+      await api(`/api/v1/packed-lunch-recurrences/${rule.id}`, {
         method: "DELETE",
       });
-      setRules((prev) => prev.filter((r) => r.id !== ruleId));
+      setRules((prev) => prev.filter((r) => r.id !== rule.id));
+      setStopped(rule);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to cancel rule");
+      setPanelError(`${rule.student_name}'s lunch wasn't stopped. ${errorReason(e)}`);
     } finally {
       setPendingId(null);
     }
+  };
+
+  const undoStop = async (rule: PackedLunchRecurrence) => {
+    setPendingId(rule.id);
+    setPanelError("");
+    try {
+      const restored = await api<PackedLunchRecurrence>("/api/v1/packed-lunch-recurrences", {
+        method: "POST",
+        body: JSON.stringify({ student_id: rule.student_id, weekday: rule.weekday }),
+      });
+      setRules((prev) => [...prev.filter((r) => r.id !== restored.id), restored]);
+      setStopped(null);
+    } catch (e) {
+      setPanelError(`${rule.student_name}'s lunch is still stopped. ${errorReason(e)}`);
+    } finally {
+      setPendingId(null);
+    }
+  };
+
+  const selectDay = (iso: string | null) => {
+    setSelectedIso(iso);
+    setStopped(null);
+    setPanelError("");
   };
 
   return (
@@ -286,7 +308,7 @@ export function CalendarPage() {
             <Button
               type="button"
               onClick={() => openAdd()}
-              disabled={loading || students.length === 0}
+              disabled={loading || Boolean(loadError) || students.length === 0}
             >
               <Plus className="h-4 w-4" />
               Add rule
@@ -299,6 +321,8 @@ export function CalendarPage() {
 
       {loading ? (
         <ListSkeleton count={2} itemClassName="h-64" />
+      ) : loadError ? (
+        <LoadError what="the calendar" reason={loadError} onRetry={load} />
       ) : (
         <div className="space-y-4">
           <div className="rounded-xl border border-red-100 bg-white p-4 shadow-sm">
@@ -371,9 +395,9 @@ export function CalendarPage() {
                   <button
                     key={cell.iso}
                     type="button"
-                    onClick={() => setSelectedIso(cell.iso)}
+                    onClick={() => selectDay(cell.iso)}
                     className={cn(
-                      "flex min-h-14 flex-col items-center justify-center gap-1 rounded-lg border px-1 py-2 text-sm transition-colors active:scale-[0.98] sm:min-h-16",
+                      "flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg border px-0 py-2 text-sm transition-colors active:scale-[0.98] sm:min-h-16",
                       selected
                         ? "border-maroon bg-maroon text-white"
                         : holiday
@@ -381,39 +405,38 @@ export function CalendarPage() {
                           : "border-red-100 bg-white text-stone-800 hover:border-maroon/40 hover:bg-maroon/[0.03]",
                     )}
                   >
-                    <span className="font-semibold tabular-nums">{cell.day}</span>
-                    <span className="flex min-h-4 items-center gap-1">
+                    <span className="text-base font-semibold tabular-nums">{cell.day}</span>
+                    {/* Packed lunches are never served on a holiday. */}
+                    <span
+                      className={cn(
+                        "flex min-h-4 items-center gap-0.5 font-semibold leading-4 tabular-nums sm:text-sm",
+                        holiday ? "text-[11px]" : "text-[13px]",
+                        selected
+                          ? "text-white"
+                          : holiday
+                            ? "text-amber-800"
+                            : "text-maroon",
+                      )}
+                    >
                       {holiday ? (
-                        <span
-                          className={cn(
-                            "rounded-full px-1.5 py-0.5 text-[10px] font-semibold sm:text-xs",
-                            selected
-                              ? "bg-white/20 text-white"
-                              : "bg-present-pm/20 text-present-pm",
-                          )}
-                        >
-                          H
-                        </span>
-                      ) : null}
-                      {count > 0 ? (
-                        <span
-                          className={cn(
-                            "rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums sm:text-xs",
-                            selected
-                              ? "bg-white/20 text-white"
-                              : "bg-maroon/10 text-maroon",
-                          )}
-                        >
+                        "Holiday"
+                      ) : count > 0 ? (
+                        <>
+                          <Utensils className="h-3.5 w-3.5 shrink-0" aria-hidden />
                           {count}
-                        </span>
-                      ) : !holiday ? (
-                        <span className="h-4" aria-hidden />
+                          <span className="sr-only"> weekly packed lunches</span>
+                        </>
                       ) : null}
                     </span>
                   </button>
                 );
               })}
             </div>
+
+            <p className="mt-3 flex items-center gap-1.5 text-sm text-muted">
+              <Utensils className="h-4 w-4 shrink-0 text-maroon" aria-hidden />
+              Children with a weekly packed lunch
+            </p>
           </div>
 
           {selectedIso && selectedWeekday !== null ? (
@@ -433,12 +456,33 @@ export function CalendarPage() {
                   variant="ghost"
                   size="sm"
                   className="h-8 w-8 p-0 text-muted"
-                  onClick={() => setSelectedIso(null)}
+                  onClick={() => selectDay(null)}
                   aria-label="Close day panel"
                 >
                   <X className="h-4 w-4" />
                 </Button>
               </div>
+
+              {panelError ? <ErrorBanner message={panelError} /> : null}
+
+              {stopped ? (
+                <div
+                  role="status"
+                  className="flex items-center justify-between gap-3 rounded-lg bg-stone-100 py-1 pl-3 text-sm text-stone-800"
+                >
+                  <span>
+                    Stopped every {WEEKDAY_LABELS[stopped.weekday]} for {stopped.student_name}.
+                  </span>
+                  <button
+                    type="button"
+                    disabled={pendingId === stopped.id}
+                    className="h-11 shrink-0 px-3 font-semibold text-maroon underline"
+                    onClick={() => undoStop(stopped)}
+                  >
+                    Undo
+                  </button>
+                </div>
+              ) : null}
 
               {dayRules.length === 0 ? (
                 <EmptyState
@@ -470,7 +514,7 @@ export function CalendarPage() {
                         className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                       >
                         <div className="min-w-0">
-                          <p className="truncate font-semibold text-stone-900">
+                          <p className="break-words font-semibold text-stone-900">
                             {rule.student_name}
                           </p>
                           <ClassLabel name={rule.class_name} className="flex text-sm" />
@@ -479,11 +523,12 @@ export function CalendarPage() {
                           <Button
                             type="button"
                             variant="secondary"
-                            size="sm"
+                            className="h-11 shrink-0"
+                            aria-label={`Stop every ${WEEKDAY_LABELS[rule.weekday]} for ${rule.student_name}`}
                             disabled={pendingId === rule.id}
-                            onClick={() => cancelRule(rule.id)}
+                            onClick={() => stopRule(rule)}
                           >
-                            Cancel
+                            Stop every {WEEKDAY_LABELS[rule.weekday]}
                           </Button>
                         ) : null}
                       </li>
