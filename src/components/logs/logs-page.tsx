@@ -241,7 +241,7 @@ function DayLogs({
           {children.length > CHILDREN_SHOWN ? (
             <button
               type="button"
-              className="min-h-11 w-full border-t border-red-50 px-4 text-sm font-semibold text-dark-red"
+              className="min-h-11 w-full border-t border-red-50 px-4 text-sm font-semibold text-maroon"
               onClick={() => setShowAll(!showAll)}
             >
               {showAll ? "Show fewer" : `Show all ${children.length} children`}

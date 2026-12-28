@@ -232,7 +232,7 @@ export function TeachersPage() {
                     <p className="truncate font-medium">
                       {teacher.name}
                       {teacher.role === "admin" && (
-                        <span className="ml-2 text-xs font-normal text-dark-red">
+                        <span className="ml-2 text-xs font-normal text-maroon">
                           admin
                         </span>
                       )}
@@ -301,7 +301,7 @@ export function TeachersPage() {
                             })
                           }
                         >
-                          <Shield className="h-4 w-4 text-dark-red" />
+                          <Shield className="h-4 w-4 text-muted" />
                         </Button>
                       )
                     ) : null}
